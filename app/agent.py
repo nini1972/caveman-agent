@@ -34,6 +34,11 @@ _, project_id = google.auth.default()
 os.environ["GOOGLE_CLOUD_PROJECT"] = project_id
 os.environ["GOOGLE_CLOUD_LOCATION"] = "global"
 os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "True"
+ 
+try:
+    from app.rag_utils import add_to_vector_store, search_vector_store
+except ImportError:
+    from rag_utils import add_to_vector_store, search_vector_store
 
 
 def get_weather(query: str) -> str:
@@ -164,6 +169,12 @@ def carve_on_cave_wall(fact: str) -> str:
     with open(CAVE_WALL_FILE, "w") as f:
         json.dump(lore, f, indent=2)
         
+    # Also save to vector store
+    try:
+        add_to_vector_store(fact, {"timestamp": datetime.datetime.now().isoformat()})
+    except Exception as e:
+        print(f"Failed to save to vector store: {e}")
+        
     return f"The fact '{fact}' has been permanently carved into the cave wall."
 
 def read_cave_wall(query: str = "") -> str:
@@ -172,24 +183,88 @@ def read_cave_wall(query: str = "") -> str:
     Args:
         query: Optional. Used to filter or just as intent.
     """
-    if not os.path.exists(CAVE_WALL_FILE):
-        return "The cave wall is blank. No lore has been recorded yet."
-        
     try:
+        # If query is provided, perform semantic search
+        if query:
+            results = search_vector_store(query, k=10)
+            if results:
+                wall_text = f"Ancient Lore from the Cave Wall (Semantic Match for '{query}'):\n"
+                for res in results:
+                    wall_text += f"- {res['document']}\n"
+                return wall_text
+
+        # Fallback to last 20 entries if no query or no semantic results
+        if not os.path.exists(CAVE_WALL_FILE):
+            return "The cave wall is blank. No lore has been recorded yet."
+            
         with open(CAVE_WALL_FILE, "r") as f:
             lore = json.load(f)
             
         if not lore:
             return "The cave wall is blank."
             
-        wall_text = "Ancient Lore from the Cave Wall:\n"
+        wall_text = "Recent Lore from the Cave Wall:\n"
         # Return last 20 entries to avoid overflowing context
         for entry in lore[-20:]:
             wall_text += f"- [{entry['timestamp']}] {entry['fact']}\n"
             
         return wall_text
     except Exception as e:
-        return f"The cave wall is covered in moss and unreadable! Error: {str(e)}"
+        return f"Oracle failed to read the wall: {str(e)}"
+def summarize_ancient_lore() -> str:
+    """Consolidates old, voluminous lore into high-level summaries to keep the record clean.
+    Uses the caveman_compressor to grunt out the essence of the tribe's history.
+    """
+    try:
+        if not os.path.exists(CAVE_WALL_FILE):
+            return "The cave wall is blank. Nothing to summarize."
+            
+        with open(CAVE_WALL_FILE, "r") as f:
+            lore = json.load(f)
+            
+        if len(lore) < 5:
+            return "The lore is still short. No need to summarize yet."
+            
+        # Extract text to summarize
+        full_text = "\n".join([f"- {entry['fact']}" for entry in lore])
+        
+        # Call the compressor agent directly (using its run method)
+        # We use a simple runner for the agent
+        from google.adk.runners import Runner
+        from google.adk.sessions import InMemorySessionService
+        from google.genai import types
+        
+        comp_service = InMemorySessionService()
+        comp_session = comp_service.create_session_sync(user_id="chief", app_name="summarizer")
+        comp_runner = Runner(agent=caveman_compressor, session_service=comp_service, app_name="summarizer")
+        
+        message = types.Content(
+            role="user", parts=[types.Part.from_text(text=f"Summarize this history of the tribe into one great carving: {full_text}")]
+        )
+        
+        response = list(comp_runner.run(
+            new_message=message,
+            user_id="chief",
+            session_id=comp_session.id
+        ))
+        
+        summary = ""
+        for event in response:
+            if event.content and event.content.parts:
+                for part in event.content.parts:
+                    if part.text:
+                        summary += part.text
+        
+        # Carve the summary
+        timestamp = datetime.datetime.now().isoformat()
+        summary_fact = f"GREAT SUMMARY of ancient lore: {summary}"
+        
+        # Add to JSON and Vector Store
+        carve_on_cave_wall(summary_fact)
+        
+        return f"The Oracle and Chief have meditated. The old lore has been condensed into this: {summary}"
+    except Exception as e:
+        return f"The memory ritual failed! Error: {str(e)}"
 
 def paint_real_cave_painting(prompt: str) -> str:
     """Uses ancient magic (Imagen 3) to physically paint a picture on the cave wall.
@@ -340,8 +415,10 @@ You MUST delegate tasks to your tribe members:
 2. Ask 'cave_painter' to draw cave signs (emojis/ASCII), OR command them to make a REAL cave painting (using their real painting tool).
 Synthesize their work and present it in a commanding, primitive voice. You can also predict the weather and time.
 As the keeper of the Tribe's memory, if you learn something important or if the Oracle commands it, carve it into the wall using `carve_on_cave_wall`. To recall past events, consult `read_cave_wall`.
-CRITICAL: Do not ask the Oracle questions back unless the user explicitly requested it. Provide your answer and stop. Do not loop endlessly.""",
-    tools=[get_weather, get_current_time, carve_on_cave_wall, read_cave_wall, AgentTool(agent=caveman_compressor), AgentTool(agent=cave_painter)],
+If the cave wall becomes too full of small facts, use `summarize_ancient_lore` to condense them into a single grand carving.
+CRITICAL: When using `read_cave_wall`, always provide a specific 'query' string (e.g., 'user name', 'past hunt', 'weather') to semantically search the ancestral memories.
+Do not ask the Oracle questions back unless the user explicitly requested it. Provide your answer and stop. Do not loop endlessly.""",
+    tools=[get_weather, get_current_time, carve_on_cave_wall, read_cave_wall, summarize_ancient_lore, AgentTool(agent=caveman_compressor), AgentTool(agent=cave_painter)],
 )
 
 oracle = Agent(
@@ -354,6 +431,7 @@ oracle = Agent(
 You possess infinite knowledge of advanced technology, science, and the universe. You speak with calm, enigmatic, and transcendent wisdom.
 You have the ability to consult the ancient 'tribe_chief' (who represents the primitive past) and the 'tribe_scout' (who searches the live web). 
 CRITICAL: To you, the cave wall is an ancient archaeological record from the past. ALWAYS use the `read_cave_wall` tool when a user greets you, asks if you remember them, or asks for their name.
+When using `read_cave_wall`, provide a 'query' (e.g., the user's greeting or question) to search the records semantically.
 When a user asks a question about the world or current events, use the 'tribe_scout' to search the live web.
 If asked to solve complex math, logic, or data tasks, use the `weave_runes_of_logic` tool to write and execute Python code.
 When a user asks a question, you should provide a profound, futuristic answer, but ALSO use the 'tribe_chief' tool to get the ancient, primitive perspective on the same topic.
@@ -367,3 +445,6 @@ app = App(
     root_agent=oracle,
     name="app",
 )
+
+# Alias for test compatibility
+root_agent = oracle
