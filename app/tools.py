@@ -15,6 +15,7 @@
 """Shared tool functions for the Caveman Oracle, Tribe, and Council of Epochs."""
 
 import ast
+import base64
 import datetime
 import json
 import operator
@@ -37,6 +38,7 @@ CAVE_WALL_FILE = os.path.join(os.path.dirname(__file__), "cave_wall.json")
 CAVE_WALL_ARCHIVE_FILE = os.path.join(os.path.dirname(__file__), "cave_wall_archive.json")
 PAINTINGS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cave_paintings"))
 GALLERY_MANIFEST_FILE = os.path.join(PAINTINGS_DIR, "gallery.json")
+DEFAULT_IMAGE_MODEL = os.environ.get("CAVEMAN_IMAGE_MODEL", "gemini-2.5-flash-image")
 
 SAFE_PYTHON_MODULES = frozenset({
     "math",
@@ -330,7 +332,7 @@ def list_cave_paintings() -> list[dict]:
 
 
 def paint_real_cave_painting(prompt: str) -> str:
-    """Uses ancient magic (Imagen 3) to physically paint a picture on the cave wall.
+    """Uses ancient magic (gemini-2.5-flash-image) to physically paint a picture on the cave wall.
 
     Args:
         prompt: A description of what to paint. Keep it primitive and thematic.
@@ -339,29 +341,62 @@ def paint_real_cave_painting(prompt: str) -> str:
         from google import genai
         from google.genai import types
 
-        client = genai.Client()
-        themed_prompt = f"A prehistoric cave painting on a rough stone wall depicting: {prompt}"
+        client = genai.Client(
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(attempts=3)
+            )
+        )
+        themed_prompt = (
+            "Create a prehistoric cave painting on a rough torchlit stone wall "
+            f"using red ochre, charcoal, and white clay pigments depicting: {prompt}"
+        )
 
-        result = client.models.generate_images(
-            model="imagen-3.0-generate-001",
-            prompt=themed_prompt,
-            config=types.GenerateImagesConfig(
-                number_of_images=1,
-                output_mime_type="image/jpeg",
-                aspect_ratio="16:9",
+        response = client.models.generate_content(
+            model=DEFAULT_IMAGE_MODEL,
+            contents=themed_prompt,
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                image_config=types.ImageConfig(aspect_ratio="16:9"),
             ),
         )
+
+        image_bytes = None
+        mime_type = "image/png"
+        finish_reasons = []
+        for candidate in getattr(response, "candidates", None) or []:
+            fr = getattr(candidate, "finish_reason", None)
+            if fr:
+                finish_reasons.append(str(fr))
+            content = getattr(candidate, "content", None)
+            for part in getattr(content, "parts", None) or []:
+                inline_data = getattr(part, "inline_data", None)
+                if inline_data and getattr(inline_data, "data", None):
+                    raw_data = inline_data.data
+                    image_bytes = (
+                        base64.b64decode(raw_data)
+                        if isinstance(raw_data, str)
+                        else raw_data
+                    )
+                    mime_type = getattr(inline_data, "mime_type", None) or "image/png"
+                    break
+            if image_bytes:
+                break
+
+        if not image_bytes:
+            reason_note = f" ({', '.join(finish_reasons)})" if finish_reasons else ""
+            return f"The painting mud dried up! The spirits returned no image{reason_note}."
+
+        mime_lower = mime_type.lower()
+        ext = ".png" if "png" in mime_lower else (".webp" if "webp" in mime_lower else ".jpg")
 
         os.makedirs(PAINTINGS_DIR, exist_ok=True)
         now = datetime.datetime.now()
         timestamp = now.strftime("%Y%m%d_%H%M%S")
-        basename = f"painting_{timestamp}.jpg"
+        basename = f"painting_{timestamp}{ext}"
         filename = os.path.join(PAINTINGS_DIR, basename)
 
-        for generated_image in result.generated_images:
-            with open(filename, "wb") as f:
-                f.write(generated_image.image.image_bytes)
-            break
+        with open(filename, "wb") as f:
+            f.write(image_bytes)
 
         iso_timestamp = now.isoformat()
         manifest = _load_gallery_manifest()
@@ -370,6 +405,7 @@ def paint_real_cave_painting(prompt: str) -> str:
             "prompt": prompt,
             "created_at": iso_timestamp,
             "url": f"/paintings/{basename}",
+            "model": DEFAULT_IMAGE_MODEL,
         }
         _save_gallery_manifest(manifest)
 

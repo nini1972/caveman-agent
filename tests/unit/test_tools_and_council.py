@@ -164,3 +164,59 @@ def test_web_server_endpoints() -> None:
     img_res = client.get(first_url)
     assert img_res.status_code == 200
     assert img_res.headers["content-type"].startswith("image/")
+
+
+def test_paint_real_cave_painting_gemini_image(tmp_path, monkeypatch) -> None:
+    paintings_dir = tmp_path / "cave_paintings"
+    manifest_file = paintings_dir / "gallery.json"
+
+    monkeypatch.setattr(tools_module, "PAINTINGS_DIR", str(paintings_dir))
+    monkeypatch.setattr(tools_module, "GALLERY_MANIFEST_FILE", str(manifest_file))
+
+    indexed = []
+    monkeypatch.setattr(
+        tools_module,
+        "add_to_vector_store",
+        lambda text, meta=None: indexed.append((text, meta)),
+    )
+
+    fake_bytes = b"\x89PNG\r\n\x1a\nfakedata"
+
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(
+                                    inline_data=SimpleNamespace(
+                                        mime_type="image/png",
+                                        data=fake_bytes,
+                                    )
+                                )
+                            ]
+                        )
+                    )
+                ]
+            )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+
+    result = tools_module.paint_real_cave_painting("glowing star canoe")
+    assert "/paintings/painting_" in result
+    assert ".png" in result
+
+    saved_files = list(paintings_dir.glob("painting_*.png"))
+    assert len(saved_files) == 1
+    assert saved_files[0].read_bytes() == fake_bytes
+
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    assert len(manifest) == 1
+    assert manifest[0]["prompt"] == "glowing star canoe"
+    assert manifest[0]["model"] == tools_module.DEFAULT_IMAGE_MODEL
+    assert len(indexed) == 1

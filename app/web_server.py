@@ -93,7 +93,7 @@ AGENT_ROSTER = [
         "name": "cave_painter",
         "title": "Cave Painter",
         "era": "Ochre Wall",
-        "role": "Glyphs & Imagen 3 Artist",
+        "role": "Glyphs & Gemini Image Artist",
         "color": "ochre",
         "icon": "🎨",
     },

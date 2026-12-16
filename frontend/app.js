@@ -622,7 +622,7 @@
     const prompt = el.paintPromptInput.value.trim();
     if (!prompt) return;
     el.paintSubmitBtn.disabled = true;
-    showToast(el.paintFeedback, "Mixing red ochre & Imagen 3 starlight...", 12000);
+    showToast(el.paintFeedback, "Mixing red ochre & Gemini starlight...", 12000);
     try {
       const res = await fetch("/api/paintings/generate", {
         method: "POST",
