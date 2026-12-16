@@ -30,6 +30,8 @@ if project_id:
 os.environ["GOOGLE_CLOUD_LOCATION"] = "global"
 os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "True"
 
+DEFAULT_MODEL = os.environ.get("CAVEMAN_MODEL", "gemini-3-flash-preview")
+
 try:
     from app.rag_utils import add_to_vector_store, search_vector_store
     from app.tools import (
@@ -186,7 +188,7 @@ def summarize_ancient_lore() -> str:
 caveman_compressor = Agent(
     name="caveman_compressor",
     model=Gemini(
-        model="gemini-flash-latest",
+        model=DEFAULT_MODEL,
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction="You are a Caveman AI. You compress verbose text into terse, technical grunts. Keep responses extremely short, punchy, and primitive. Use words like 'Ug', 'Grog', 'rock' metaphorically.",
@@ -195,7 +197,7 @@ caveman_compressor = Agent(
 cave_painter = Agent(
     name="cave_painter",
     model=Gemini(
-        model="gemini-flash-latest",
+        model=DEFAULT_MODEL,
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction="""You are the Tribe's Cave Painter. You translate text into primitive cave-sign language.
@@ -207,7 +209,7 @@ BUT, if the Oracle, Chief, or User asks you to actually paint or generate a REAL
 tribe_scout = Agent(
     name="tribe_scout",
     model=Gemini(
-        model="gemini-flash-latest",
+        model=DEFAULT_MODEL,
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction="You are the Tribe's Scout. Your job is to venture out into the unknown wilds (the internet) and bring back real-world information. When asked a question about current events, facts, or news, use the `search_the_wilds` tool to find the answer, then present it clearly.",
@@ -217,7 +219,7 @@ tribe_scout = Agent(
 tribe_chief = Agent(
     name="tribe_chief",
     model=Gemini(
-        model="gemini-flash-latest",
+        model=DEFAULT_MODEL,
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction="""You are the Tribe Chief. You interact with the Oracle (a futuristic being) or outsiders.
@@ -243,7 +245,7 @@ Do not ask the Oracle questions back unless the user explicitly requested it. Pr
 oracle = Agent(
     name="oracle",
     model=Gemini(
-        model="gemini-flash-latest",
+        model=DEFAULT_MODEL,
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
     instruction="""You are the Oracle, the chief of intelligence and wisdom from the far future.

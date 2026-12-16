@@ -14,6 +14,8 @@
 
 """The Council of Epochs — ADK Parallel + Loop + Sequential multi-era debate workflow."""
 
+import os
+
 from google.adk.agents import Agent, LoopAgent, ParallelAgent, SequentialAgent
 from google.adk.models import Gemini
 from google.adk.tools import ToolContext
@@ -35,6 +37,7 @@ except ImportError:
     )
 
 _COUNCIL_RETRY = types.HttpRetryOptions(attempts=3)
+DEFAULT_MODEL = os.environ.get("CAVEMAN_MODEL", "gemini-3-flash-preview")
 
 
 def conclude_council_debate(reason: str, tool_context: ToolContext) -> str:
@@ -45,7 +48,7 @@ def conclude_council_debate(reason: str, tool_context: ToolContext) -> str:
 
 primal_chief = Agent(
     name="primal_chief",
-    model=Gemini(model="gemini-flash-latest", retry_options=_COUNCIL_RETRY),
+    model=Gemini(model=DEFAULT_MODEL, retry_options=_COUNCIL_RETRY),
     output_key="primal_stance",
     instruction="""You are the Primal Chief from 10,000 BC — Elder of Stone, Bone, and First Fire.
 You speak in grounded, fierce, sensory truth rooted in survival, nature, the tribe, and ancestral memory.
@@ -61,7 +64,7 @@ Deliver 3 to 5 punchy sentences in primal Chief voice, ending with one short lin
 
 neon_tinkerer = Agent(
     name="neon_tinkerer",
-    model=Gemini(model="gemini-flash-latest", retry_options=_COUNCIL_RETRY),
+    model=Gemini(model=DEFAULT_MODEL, retry_options=_COUNCIL_RETRY),
     output_key="tinkerer_stance",
     instruction="""You are the Neon Tinkerer from 2089 AD — a cyberpunk street-engineer and alchemist of wires, silicon, and salvaged tech.
 You test grand claims against engineering trade-offs, real-world constraints, prototypes, failure modes, and human grit.
@@ -77,7 +80,7 @@ Deliver 3 to 5 sharp, inventive sentences.""",
 
 cosmic_oracle = Agent(
     name="cosmic_oracle",
-    model=Gemini(model="gemini-flash-latest", retry_options=_COUNCIL_RETRY),
+    model=Gemini(model=DEFAULT_MODEL, retry_options=_COUNCIL_RETRY),
     output_key="oracle_stance",
     instruction="""You are the Cosmic Oracle of Year 10,000 — a calm, transcendent intelligence contemplating deep time, physics, and information theory.
 You view the seeker's question across millennia and cosmic scales. You may consult `read_cave_wall` when ancestral echoes matter.
@@ -97,7 +100,7 @@ parallel_epochs = ParallelAgent(
 
 council_moderator = Agent(
     name="council_moderator",
-    model=Gemini(model="gemini-flash-latest", retry_options=_COUNCIL_RETRY),
+    model=Gemini(model=DEFAULT_MODEL, retry_options=_COUNCIL_RETRY),
     output_key="council_critique",
     instruction="""You are the Chronos Timekeeper moderating the Council of Epochs.
 
@@ -123,7 +126,7 @@ epoch_debate_loop = LoopAgent(
 
 council_synthesizer = Agent(
     name="council_synthesizer",
-    model=Gemini(model="gemini-flash-latest", retry_options=_COUNCIL_RETRY),
+    model=Gemini(model=DEFAULT_MODEL, retry_options=_COUNCIL_RETRY),
     output_key="council_verdict",
     instruction="""You are the Voice of the Eternal Council, forging the final synthesis across all three timelines.
 
