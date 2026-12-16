@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>The Living Cave Wall — Oracle &amp; Council of Epochs</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="ambient-fire" aria-hidden="true"></div>
+  <div class="ambient-cosmos" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <!-- TOP HEADER BAR -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-torch" title="The First Fire">🔥</div>
+        <div>
+          <h1 class="brand-title">THE LIVING CAVE WALL</h1>
+          <p class="brand-subtitle">10,000 BC &bull; 2089 AD &bull; Year 10,000 Sanctuary</p>
+        </div>
+      </div>
+
+      <div class="mode-switcher" role="tablist" aria-label="Sanctuary Mode">
+        <button
+          id="mode-oracle-btn"
+          class="mode-btn active"
+          data-mode="oracle"
+          type="button"
+        >
+          <span>🔮</span> Oracle &amp; Tribe
+        </button>
+        <button
+          id="mode-council-btn"
+          class="mode-btn"
+          data-mode="council"
+          type="button"
+        >
+          <span>⚡</span> Council of Epochs
+        </button>
+      </div>
+
+      <div class="status-cluster">
+        <div class="stat-pill" title="Carvings on Cave Wall">
+          <span class="stat-dot dot-amber"></span>
+          <span id="stat-lore">0</span> Lore
+        </div>
+        <div class="stat-pill" title="Indexed Vectors in ChromaDB">
+          <span class="stat-dot dot-cyan"></span>
+          <span id="stat-vectors">0</span> Vectors
+        </div>
+        <div class="stat-pill" title="Real Imagen Cave Paintings">
+          <span class="stat-dot dot-magenta"></span>
+          <span id="stat-paintings">0</span> Paintings
+        </div>
+        <button id="mobile-wall-toggle" class="icon-btn mobile-only" type="button" title="Toggle Cave Wall">
+          📜
+        </button>
+      </div>
+    </header>
+
+    <!-- MAIN 3-COLUMN SANCTUARY -->
+    <main class="sanctuary-grid">
+      <!-- LEFT RAIL: AGENT CONSTELLATION & RITUALS -->
+      <aside class="panel rail-left">
+        <section class="panel-section">
+          <div class="section-header">
+            <h2>Agent Constellation</h2>
+            <span id="active-status-badge" class="badge badge-idle">Campfire Calm</span>
+          </div>
+          <div id="agent-roster" class="agent-roster"></div>
+        </section>
+
+        <section class="panel-section rituals-section">
+          <div class="section-header">
+            <h2>Ritual Prompts</h2>
+          </div>
+          <div class="ritual-list">
+            <button
+              class="ritual-btn"
+              data-mode="council"
+              data-prompt="What is consciousness, and will artificial minds ever truly feel the warmth of fire?"
+              type="button"
+            >
+              <span class="ritual-tag tag-council">COUNCIL</span>
+              What is consciousness across the three epochs?
+            </button>
+            <button
+              class="ritual-btn"
+              data-mode="oracle"
+              data-prompt="Hi Oracle and Tribe Chief! Do you remember Echo-of-Tomorrow and our past carvings on the wall?"
+              type="button"
+            >
+              <span class="ritual-tag tag-oracle">MEMORY</span>
+              Ask Oracle &amp; Chief what they remember about me
+            </button>
+            <button
+              class="ritual-btn"
+              data-mode="oracle"
+              data-prompt="Ask the Cave Painter to paint a real prehistoric cave painting of Echo-of-Tomorrow sailing a glowing star-canoe toward Andromeda."
+              type="button"
+            >
+              <span class="ritual-tag tag-paint">PAINT</span>
+              Paint Echo-of-Tomorrow's sky canoe to Andromeda
+            </button>
+            <button
+              class="ritual-btn"
+              data-mode="oracle"
+              data-prompt="Send the Tribe Scout into the wilds to find the latest breakthroughs in nuclear fusion and compare them with First Fire."
+              type="button"
+            >
+              <span class="ritual-tag tag-scout">SCOUT</span>
+              Scout latest fusion breakthroughs vs First Fire
+            </button>
+          </div>
+        </section>
+      </aside>
+
+      <!-- CENTER STAGE: CAMPFIRE & COUNCIL CHAMBER -->
+      <section class="chamber">
+        <div id="chamber-banner" class="chamber-banner">
+          <div class="banner-icon" id="banner-icon">🔮</div>
+          <div>
+            <div class="banner-title" id="banner-title">Oracle &amp; Tribe Dialogue</div>
+            <div class="banner-desc" id="banner-desc">
+              Speak to the Oracle of Year 10,000. It consults the Tribe Chief, Scout, Compressor &amp; Cave Painter.
+            </div>
+          </div>
+          <button id="new-session-btn" class="ghost-btn" type="button" title="Start a fresh conversation session">
+            ↻ New Fire
+          </button>
+        </div>
+
+        <div id="chat-stream" class="chat-stream">
+          <div class="welcome-tablet">
+            <div class="welcome-glyphs">🪨 &bull; 🔥 &bull; ⚡ &bull; 🌌</div>
+            <h3>Welcome back to the Cave, Echo-of-Tomorrow</h3>
+            <p>
+              Choose <strong>🔮 Oracle &amp; Tribe</strong> for deep dialogue, semantic cave memory, live scouting,
+              math runes, and Imagen 3 cave paintings &mdash; or ignite <strong>⚡ Council of Epochs</strong> to
+              watch <strong>10,000 BC</strong>, <strong>2089 AD</strong>, and <strong>Year 10,000</strong> debate
+              your question in parallel before forging a Grand Verdict.
+            </p>
+          </div>
+        </div>
+
+        <form id="composer-form" class="composer">
+          <textarea
+            id="composer-input"
+            rows="2"
+            placeholder="Carve a question into the fire... (Enter to send, Shift+Enter for new line)"
+          ></textarea>
+          <button id="send-btn" class="send-btn" type="submit">
+            <span class="send-label">Ignite</span>
+            <span class="send-icon">🔥</span>
+          </button>
+        </form>
+      </section>
+
+      <!-- RIGHT PANEL: THE LIVING CAVE WALL (CHRONICLE + GALLERY) -->
+      <aside id="wall-panel" class="panel rail-right">
+        <div class="wall-tabs" role="tablist">
+          <button class="wall-tab active" data-tab="chronicle" type="button">
+            📜 Chronicle
+          </button>
+          <button class="wall-tab" data-tab="gallery" type="button">
+            🎨 Cave Gallery
+          </button>
+        </div>
+
+        <!-- TAB 1: CHRONICLE -->
+        <div id="tab-chronicle" class="wall-tab-body active">
+          <div class="search-row">
+            <input
+              id="lore-search-input"
+              type="search"
+              placeholder="Semantic search cave wall (ChromaDB)..."
+            />
+            <button id="lore-clear-btn" class="ghost-btn small" type="button" title="Clear search">✕</button>
+          </div>
+
+          <div class="lore-actions-bar">
+            <button id="toggle-carve-btn" class="action-pill" type="button">+ Carve Memory</button>
+            <button id="compact-lore-btn" class="action-pill accent" type="button">🔥 Compact Lore</button>
+          </div>
+
+          <form id="carve-form" class="carve-form hidden">
+            <textarea
+              id="carve-input"
+              rows="2"
+              placeholder="Carve a lasting fact or prophecy onto the stone..."
+            ></textarea>
+            <div class="carve-form-row">
+              <input id="carve-tags-input" type="text" placeholder="tags (e.g. prophecy, fusion)" />
+              <button class="primary-small-btn" type="submit">Carve</button>
+            </div>
+          </form>
+
+          <div id="lore-feedback" class="inline-toast hidden"></div>
+          <div id="lore-list" class="lore-list"></div>
+        </div>
+
+        <!-- TAB 2: GALLERY -->
+        <div id="tab-gallery" class="wall-tab-body">
+          <form id="paint-form" class="paint-form">
+            <input
+              id="paint-prompt-input"
+              type="text"
+              placeholder="Commission a cave painting (e.g. cyber mammoth under stars)..."
+            />
+            <button id="paint-submit-btn" class="primary-small-btn" type="submit">🎨 Paint</button>
+          </form>
+          <div id="paint-feedback" class="inline-toast hidden"></div>
+          <div id="gallery-grid" class="gallery-grid"></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- LIGHTBOX MODAL FOR CAVE PAINTINGS -->
+  <div id="lightbox" class="lightbox hidden" role="dialog" aria-modal="true">
+    <div class="lightbox-backdrop"></div>
+    <div class="lightbox-card">
+      <button id="lightbox-close" class="lightbox-close" type="button" aria-label="Close">✕</button>
+      <img id="lightbox-img" src="" alt="Cave Painting" />
+      <div class="lightbox-meta">
+        <div id="lightbox-prompt" class="lightbox-prompt"></div>
+        <div id="lightbox-time" class="lightbox-time"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

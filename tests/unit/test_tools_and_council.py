@@ -1,0 +1,166 @@
+# Copyright 2026 Google LLC
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     https://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Unit and API endpoint tests for cleaned tools, Council of Epochs, and Living Cave Wall."""
+
+import json
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+from google.adk.agents import LoopAgent, ParallelAgent, SequentialAgent
+
+from app import agent as agent_module
+from app import tools as tools_module
+from app.council import council_of_epochs
+from app.web_server import web_app
+
+
+def test_count_with_stones_valid_and_guards() -> None:
+    assert "42" in tools_module.count_with_stones("6 * 7")
+    assert "3.5" in tools_module.count_with_stones("7 / 2")
+    assert "3" in tools_module.count_with_stones("7 // 2")
+    assert "1" in tools_module.count_with_stones("7 % 2")
+    assert "-5" in tools_module.count_with_stones("-5")
+
+    # Booleans and oversized exponents must be rejected
+    bool_res = tools_module.count_with_stones("True + 1")
+    assert "confused" in bool_res.lower()
+
+    pow_res = tools_module.count_with_stones("2 ** 10000")
+    assert "confused" in pow_res.lower() or "too large" in pow_res.lower()
+
+    syntax_res = tools_module.count_with_stones("__import__('os').system('echo hi')")
+    assert "confused" in syntax_res.lower()
+
+
+def test_weave_runes_of_logic_safe_and_blocked() -> None:
+    ok = tools_module.weave_runes_of_logic("import math\nprint(math.factorial(6))")
+    assert "720" in ok
+
+    for unsafe_code in [
+        "import os\nprint(os.getcwd())",
+        "import subprocess\nprint('hi')",
+        "print(open('secret.txt').read())",
+        "print(eval('1+1'))",
+    ]:
+        res = tools_module.weave_runes_of_logic(unsafe_code)
+        assert "warded off unsafe runes" in res.lower()
+
+
+def test_summarize_ancient_lore_archives_and_compacts(tmp_path, monkeypatch) -> None:
+    wall_file = tmp_path / "cave_wall.json"
+    archive_file = tmp_path / "cave_wall_archive.json"
+
+    initial_entries = [
+        {"timestamp": "2026-05-01T00:00:00", "fact": "GREAT SUMMARY of ancient lore: Old era.", "type": "summary"},
+        {"timestamp": "2026-05-02T00:01:00", "fact": "Fire warms tribe.", "type": "lore"},
+        {"timestamp": "2026-05-02T00:02:00", "fact": "Scout saw stars.", "type": "lore"},
+        {"timestamp": "2026-05-02T00:03:00", "fact": "Painter drew mammoth.", "type": "lore"},
+        {"timestamp": "2026-05-02T00:04:00", "fact": "Oracle counted spiral.", "type": "lore"},
+        {"timestamp": "2026-05-02T00:05:00", "fact": "Echo-of-Tomorrow returned.", "type": "lore"},
+    ]
+    wall_file.write_text(json.dumps(initial_entries), encoding="utf-8")
+
+    monkeypatch.setattr(tools_module, "CAVE_WALL_FILE", str(wall_file))
+    monkeypatch.setattr(agent_module, "CAVE_WALL_FILE", str(wall_file))
+    monkeypatch.setattr(agent_module, "CAVE_WALL_ARCHIVE_FILE", str(archive_file))
+
+    indexed = []
+    monkeypatch.setattr(agent_module, "add_to_vector_store", lambda text, meta=None: indexed.append((text, meta)))
+
+    class FakeSessionService:
+        def create_session_sync(self, **_kwargs):
+            return SimpleNamespace(id="fake_session")
+
+    class FakeRunner:
+        def __init__(self, **_kwargs):
+            pass
+
+        def run(self, **_kwargs):
+            yield SimpleNamespace(
+                content=SimpleNamespace(
+                    parts=[SimpleNamespace(text="UG. FIRE. STARS. MAMMOTH. ECHO.")]
+                )
+            )
+
+    monkeypatch.setattr("google.adk.sessions.InMemorySessionService", FakeSessionService)
+    monkeypatch.setattr("google.adk.runners.Runner", FakeRunner)
+
+    result = agent_module.summarize_ancient_lore()
+    assert "5 ancient carvings were archived" in result
+
+    compacted_wall = json.loads(wall_file.read_text(encoding="utf-8"))
+    assert len(compacted_wall) == 2
+    assert compacted_wall[-1]["type"] == "summary"
+    assert compacted_wall[-1]["compacted_count"] == 5
+    assert "UG. FIRE. STARS. MAMMOTH. ECHO." in compacted_wall[-1]["fact"]
+
+    archived_batches = json.loads(archive_file.read_text(encoding="utf-8"))
+    assert len(archived_batches) == 1
+    assert len(archived_batches[0]["entries"]) == 5
+    assert len(indexed) == 1
+
+
+def test_council_of_epochs_structure() -> None:
+    assert isinstance(council_of_epochs, SequentialAgent)
+    assert len(council_of_epochs.sub_agents) == 2
+
+    debate_loop, synthesizer = council_of_epochs.sub_agents
+    assert isinstance(debate_loop, LoopAgent)
+    assert debate_loop.max_iterations == 2
+    assert synthesizer.name == "council_synthesizer"
+
+    assert len(debate_loop.sub_agents) == 2
+    parallel_stage, moderator = debate_loop.sub_agents
+    assert isinstance(parallel_stage, ParallelAgent)
+    assert moderator.name == "council_moderator"
+
+    epoch_names = [a.name for a in parallel_stage.sub_agents]
+    assert epoch_names == ["primal_chief", "neon_tinkerer", "cosmic_oracle"]
+
+    # Ensure distinct agent instances (no parent collision with oracle's direct sub-agents)
+    assert len({id(a) for a in parallel_stage.sub_agents}) == 3
+
+
+def test_web_server_endpoints() -> None:
+    client = TestClient(web_app)
+
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "THE LIVING CAVE WALL" in home.text
+
+    status = client.get("/api/status")
+    assert status.status_code == 200
+    status_json = status.json()
+    assert status_json["status"] == "awake"
+    assert status_json["modes"] == ["oracle", "council"]
+    assert status_json["lore_count"] >= 1
+    assert status_json["painting_count"] >= 2
+    assert len(status_json["agents"]) >= 8
+
+    lore = client.get("/api/lore")
+    assert lore.status_code == 200
+    lore_json = lore.json()
+    assert lore_json["mode"] == "chronicle"
+    assert len(lore_json["entries"]) >= 1
+
+    paintings = client.get("/api/paintings")
+    assert paintings.status_code == 200
+    painting_list = paintings.json()["paintings"]
+    assert len(painting_list) >= 2
+
+    first_url = painting_list[0]["url"]
+    img_res = client.get(first_url)
+    assert img_res.status_code == 200
+    assert img_res.headers["content-type"].startswith("image/")

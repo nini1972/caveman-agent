@@ -1,4 +1,5 @@
 import os
+import uuid
 import chromadb
 from google import genai
 from google.genai import types
@@ -6,7 +7,8 @@ import google.auth
 
 # Setup Google GenAI Client
 _, project_id = google.auth.default()
-os.environ["GOOGLE_CLOUD_PROJECT"] = project_id
+if project_id:
+    os.environ["GOOGLE_CLOUD_PROJECT"] = project_id
 os.environ["GOOGLE_CLOUD_LOCATION"] = "global"
 os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "True"
 
@@ -34,22 +36,48 @@ def get_embedding(text: str, task_type: str = 'RETRIEVAL_DOCUMENT') -> list[floa
     )
     return response.embeddings[0].values
 
+def _sanitize_metadata(metadata: dict | None) -> dict:
+    """Coerces metadata values to ChromaDB-safe primitive types."""
+    if not metadata:
+        return {}
+    clean: dict = {}
+    for key, value in metadata.items():
+        if value is None:
+            continue
+        if isinstance(value, (str, int, float, bool)):
+            clean[str(key)] = value
+        else:
+            clean[str(key)] = str(value)
+    return clean
+
+
 def add_to_vector_store(text: str, metadata: dict = None):
     """Adds a text entry and its embedding to the ChromaDB collection."""
     embedding = get_embedding(text, task_type='RETRIEVAL_DOCUMENT')
     collection.add(
         documents=[text],
         embeddings=[embedding],
-        metadatas=[metadata or {}],
-        ids=[f"id_{hash(text)}_{os.urandom(4).hex()}"]
+        metadatas=[_sanitize_metadata(metadata)],
+        ids=[f"lore_{uuid.uuid4().hex}"]
     )
+
+
+def get_vector_store_count() -> int:
+    """Returns the number of entries stored in the ChromaDB cave_wall collection."""
+    return collection.count()
+
 
 def search_vector_store(query: str, k: int = 5) -> list[dict]:
     """Searches the vector store for semantically similar entries."""
+    count = collection.count()
+    if count == 0:
+        return []
+
+    n_results = min(max(1, k), count)
     query_embedding = get_embedding(query, task_type='RETRIEVAL_QUERY')
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=k
+        n_results=n_results
     )
     
     formatted_results = []

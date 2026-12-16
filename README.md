@@ -8,9 +8,15 @@ Agent generated with `agents-cli` version `0.1.2`
 ```
 caveman-agent/
 ├── app/         # Core agent code
-│   ├── agent.py               # Main agent logic
-│   ├── agent_runtime_app.py    # Agent Runtime application logic
+│   ├── agent.py               # Main agent logic (Oracle & Tribe)
+│   ├── council.py             # Council of Epochs (Parallel + Loop + Sequential ADK)
+│   ├── tools.py               # Hardened tools, live search, gallery & cave wall lore
+│   ├── rag_utils.py           # ChromaDB + Gemini embedding vector store
+│   ├── web_server.py          # Living Cave Wall FastAPI + SSE server
+│   ├── agent_runtime_app.py   # Agent Runtime application logic
 │   └── app_utils/             # App utilities and helpers
+├── frontend/                  # Living Cave Wall interactive web UI
+├── cave_paintings/            # Generated Imagen 3 cave paintings & gallery manifest
 ├── tests/                     # Unit, integration, and load tests
 ├── GEMINI.md                  # AI-assisted development guide
 └── pyproject.toml             # Project dependencies
@@ -34,7 +40,15 @@ Install required packages:
 agents-cli install
 ```
 
-Test the agent with a local web server:
+Test the agent with the **Living Cave Wall** interactive UI (includes **Oracle & Tribe** mode, **Council of Epochs** 3-era parallel debate, semantic ChromaDB Chronicle search, and inline Imagen 3 Cave Gallery):
+
+```bash
+uv run python app/web_server.py
+```
+
+Then open http://127.0.0.1:8000 in your browser.
+
+Or test the agent with the ADK local web server:
 
 ```bash
 agents-cli playground
