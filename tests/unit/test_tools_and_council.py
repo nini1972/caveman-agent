@@ -309,3 +309,107 @@ def test_voice_transcribe_endpoint(monkeypatch) -> None:
     )
     assert ok.status_code == 200
     assert ok.json() == {"text": "Hello Chief Grog, can you hear me?"}
+
+
+def test_multimodal_relic_upload_and_list(tmp_path, monkeypatch) -> None:
+    from app import multimodal as mm_module
+    from app import web_server as ws_module
+
+    relics_dir = tmp_path / "cave_relics"
+    manifest_file = relics_dir / "relics.json"
+    wall_file = tmp_path / "cave_wall.json"
+    wall_file.write_text("[]", encoding="utf-8")
+
+    monkeypatch.setattr(mm_module, "RELICS_DIR", str(relics_dir))
+    monkeypatch.setattr(mm_module, "RELICS_MANIFEST_FILE", str(manifest_file))
+    monkeypatch.setattr(mm_module, "CAVE_WALL_FILE", str(wall_file))
+    monkeypatch.setattr(tools_module, "CAVE_WALL_FILE", str(wall_file))
+    monkeypatch.setattr(mm_module, "load_cave_wall_entries", lambda: json.loads(wall_file.read_text(encoding="utf-8")))
+
+    indexed = []
+    monkeypatch.setattr(mm_module, "add_to_vector_store", lambda text, meta=None: indexed.append((text, meta)))
+
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(
+                text=json.dumps({
+                    "title": "Glowing Star Map",
+                    "visual_summary": "A circular star diagram showing Andromeda.",
+                    "caveman_impression": "Ug! Shiny sky dots show path home.",
+                    "tags": "stars, map, andromeda",
+                })
+            )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+    monkeypatch.setattr(ws_module, "get_vector_store_count", lambda: 1)
+
+    client = TestClient(web_app)
+    res = client.post(
+        "/api/relics/upload",
+        content=b"\x89PNG\r\n\x1a\n" + b"\x00" * 64,
+        headers={"Content-Type": "image/png", "X-Filename": "star_map.png"},
+    )
+    assert res.status_code == 200
+    relic = res.json()["relic"]
+    assert relic["title"] == "Glowing Star Map"
+    assert relic["kind"] == "image"
+    assert relic["url"].startswith("/relics/relic_")
+    assert len(indexed) == 1
+
+    saved = relics_dir / relic["filename"]
+    assert saved.exists()
+    assert len(mm_module.list_relics()) == 1
+
+    wall = json.loads(wall_file.read_text(encoding="utf-8"))
+    assert len(wall) == 1 and wall[0]["type"] == "relic"
+
+
+def test_index_existing_paintings(tmp_path, monkeypatch) -> None:
+    from app import multimodal as mm_module
+
+    paintings_dir = tmp_path / "cave_paintings"
+    paintings_dir.mkdir()
+    img = paintings_dir / "painting_20260502_181853.jpg"
+    img.write_bytes(b"\xff\xd8\xff\xe0fakejpg")
+    manifest_file = paintings_dir / "gallery.json"
+
+    monkeypatch.setattr(mm_module, "PAINTINGS_DIR", str(paintings_dir))
+    monkeypatch.setattr(tools_module, "PAINTINGS_DIR", str(paintings_dir))
+    monkeypatch.setattr(tools_module, "GALLERY_MANIFEST_FILE", str(manifest_file))
+
+    indexed = []
+    monkeypatch.setattr(mm_module, "add_to_vector_store", lambda text, meta=None: indexed.append((text, meta)))
+
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(
+                text=json.dumps({
+                    "title": "Flaming Sky Canoe",
+                    "visual_summary": "Red ochre figure beside a flaming sky vessel.",
+                    "caveman_impression": "Ug! Boat fly on fire!",
+                    "tags": "boat, fire, ochre",
+                })
+            )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+
+    first = mm_module.index_existing_paintings()
+    assert first["indexed_count"] == 1
+    assert first["skipped_count"] == 0
+    assert first["paintings"][0]["visual_indexed"] is True
+    assert first["paintings"][0]["title"] == "Flaming Sky Canoe"
+    assert len(indexed) == 1
+
+    # Second run skips already-indexed paintings
+    second = mm_module.index_existing_paintings()
+    assert second["indexed_count"] == 0
+    assert second["skipped_count"] == 1
+    assert len(indexed) == 1

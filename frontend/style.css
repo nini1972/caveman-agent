@@ -190,6 +190,7 @@ body {
 .dot-amber { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
 .dot-cyan { background: var(--cyan); box-shadow: 0 0 8px var(--cyan); }
 .dot-magenta { background: var(--magenta); box-shadow: 0 0 8px var(--magenta); }
+.dot-violet { background: var(--violet); box-shadow: 0 0 8px var(--violet); }
 
 /* MAIN 3-COLUMN LAYOUT */
 .sanctuary-grid {
@@ -769,7 +770,7 @@ body {
 /* RIGHT WALL PANEL */
 .wall-tabs {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   border-bottom: 1px solid var(--border-stone);
 }
 
@@ -1285,4 +1286,140 @@ body {
   background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(56, 189, 248, 0.14));
   border: 1px solid rgba(245, 158, 11, 0.42);
   color: #fde68a;
+}
+
+/* MULTIMODAL RELICS & DRAG-DROP */
+.chamber.drag-over {
+  box-shadow: inset 0 0 0 2px rgba(56, 189, 248, 0.75), 0 0 28px rgba(56, 189, 248, 0.25);
+}
+
+.attach-btn {
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--border-stone);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  padding: 0 11px;
+  font-size: 0.95rem;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.attach-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--cyan);
+}
+
+.attached-relic-bar {
+  margin: 0 16px 8px;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.78rem;
+  color: #e0f2fe;
+}
+
+.attached-relic-thumb {
+  width: 34px;
+  height: 34px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.user-relic-preview {
+  margin-bottom: 8px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.user-relic-preview img {
+  max-width: 180px;
+  max-height: 120px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+}
+
+.lore-thumb {
+  margin-top: 7px;
+  width: 100%;
+  max-height: 110px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--border-stone);
+  cursor: pointer;
+}
+
+.relics-grid {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.relic-card {
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--bg-card);
+  border: 1px solid var(--border-stone);
+  display: flex;
+  flex-direction: column;
+}
+
+.relic-card-thumb {
+  width: 100%;
+  max-height: 140px;
+  object-fit: cover;
+  cursor: pointer;
+  background: #0d0b0a;
+}
+
+.relic-doc-banner {
+  padding: 14px 12px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.16), rgba(56, 189, 248, 0.12));
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  color: #e9d5ff;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.relic-card-body {
+  padding: 9px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.relic-card-title {
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: #fde68a;
+}
+
+.relic-card-summary {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.relic-card-impression {
+  font-size: 0.72rem;
+  font-style: italic;
+  color: #fdba74;
+}
+
+.relic-card-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
 }

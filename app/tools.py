@@ -325,6 +325,10 @@ def list_cave_paintings() -> list[dict]:
             "prompt": prompt,
             "created_at": created_at,
             "url": f"/paintings/{fname}",
+            "title": meta.get("title", ""),
+            "visual_summary": meta.get("visual_summary", ""),
+            "caveman_impression": meta.get("caveman_impression", ""),
+            "visual_indexed": bool(meta.get("visual_indexed", False)),
         })
 
     paintings.sort(key=lambda item: item.get("created_at", ""), reverse=True)
@@ -415,7 +419,9 @@ def paint_real_cave_painting(prompt: str) -> str:
                 {
                     "timestamp": iso_timestamp,
                     "type": "painting",
+                    "kind": "image",
                     "filename": basename,
+                    "url": f"/paintings/{basename}",
                     "author": "cave_painter",
                 },
             )

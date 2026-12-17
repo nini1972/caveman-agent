@@ -20,6 +20,7 @@ import json
 import os
 import re
 import sys
+import urllib.parse
 from typing import Any, Literal, Optional
 
 # Ensure project root is importable when invoked directly (`python app/web_server.py`)
@@ -43,6 +44,13 @@ from pydantic import BaseModel, Field
 
 from app.agent import oracle, summarize_ancient_lore
 from app.council import council_of_epochs
+from app.multimodal import (
+    RELICS_DIR,
+    get_relic_with_bytes,
+    index_existing_paintings,
+    ingest_relic,
+    list_relics,
+)
 from app.rag_utils import get_vector_store_count, search_vector_store
 from app.tools import (
     PAINTINGS_DIR,
@@ -55,6 +63,7 @@ from app.voice import DEFAULT_TTS_MODEL, VOICE_PROFILES, synthesize_speech, tran
 
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
 os.makedirs(PAINTINGS_DIR, exist_ok=True)
+os.makedirs(RELICS_DIR, exist_ok=True)
 os.makedirs(FRONTEND_DIR, exist_ok=True)
 
 AGENT_ROSTER = [
@@ -158,6 +167,7 @@ council_runner = Runner(
 )
 
 web_app.mount("/paintings", StaticFiles(directory=PAINTINGS_DIR), name="paintings")
+web_app.mount("/relics", StaticFiles(directory=RELICS_DIR), name="relics")
 web_app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
 
@@ -177,6 +187,7 @@ class ChatStreamRequest(BaseModel):
     session_id: Optional[str] = None
     user_id: str = "echo_of_tomorrow"
     spoken: bool = False
+    relic_id: Optional[str] = None
 
 
 class VoiceSpeakRequest(BaseModel):
@@ -233,6 +244,7 @@ async def get_status() -> dict[str, Any]:
         "lore_count": len(lore_entries),
         "vector_count": vector_count,
         "painting_count": len(paintings),
+        "relic_count": len(list_relics()),
         "voice_enabled": True,
         "tts_model": DEFAULT_TTS_MODEL,
         "agents": AGENT_ROSTER,
@@ -257,6 +269,9 @@ async def get_lore(q: str = Query(default="")) -> dict[str, Any]:
                     "author": meta.get("author", "ancients"),
                     "tags": meta.get("tags", ""),
                     "type": meta.get("type", "lore"),
+                    "url": meta.get("url", ""),
+                    "kind": meta.get("kind", ""),
+                    "title": meta.get("title", ""),
                 })
             return {"mode": "semantic", "query": query, "entries": entries}
         except Exception as e:
@@ -313,6 +328,51 @@ async def generate_painting(payload: PaintingGenerateRequest) -> dict[str, Any]:
         "painting_url": _extract_painting_url(message),
         "paintings": paintings,
     }
+
+
+@web_app.post("/api/paintings/index")
+async def index_paintings_endpoint() -> dict[str, Any]:
+    try:
+        result = await asyncio.to_thread(index_existing_paintings)
+        return {
+            **result,
+            "vector_count": get_vector_store_count(),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Painting vision indexing failed: {exc}")
+
+
+@web_app.get("/api/relics")
+async def get_relics() -> dict[str, Any]:
+    return {"relics": list_relics()}
+
+
+@web_app.post("/api/relics/upload")
+async def upload_relic(request: Request) -> dict[str, Any]:
+    file_bytes = await request.body()
+    if len(file_bytes) < 10:
+        raise HTTPException(status_code=400, detail="Uploaded artifact is empty or too small.")
+    if len(file_bytes) > 20 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Artifact exceeds 20 MB limit.")
+
+    mime_type = request.headers.get("content-type", "application/octet-stream")
+    raw_name = request.headers.get("x-filename", "relic.bin")
+    raw_note = request.headers.get("x-user-note", "")
+    filename = urllib.parse.unquote(raw_name)
+    user_note = urllib.parse.unquote(raw_note)
+
+    try:
+        relic = await asyncio.to_thread(ingest_relic, file_bytes, filename, mime_type, user_note)
+        return {
+            "relic": relic,
+            "lore_count": len(load_cave_wall_entries()),
+            "vector_count": get_vector_store_count(),
+            "relic_count": len(list_relics()),
+        }
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Relic ingestion failed: {exc}")
 
 
 @web_app.get("/api/voice/profiles")
@@ -394,9 +454,24 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
         if payload.spoken
         else user_text
     )
+
+    parts: list[types.Part] = []
+    if payload.relic_id:
+        relic_bundle = get_relic_with_bytes(payload.relic_id)
+        if relic_bundle:
+            relic_bytes, relic_mime, relic_meta = relic_bundle
+            parts.append(types.Part.from_bytes(data=relic_bytes, mime_type=relic_mime))
+            prompt_text = (
+                f"[Echo-of-Tomorrow presents a multimodal {relic_meta.get('kind', 'artifact')} relic "
+                f"titled '{relic_meta.get('title', '')}' ({relic_meta.get('url', '')}). "
+                f"Initial visual/content reading: {relic_meta.get('visual_summary', '')}]\n\n"
+                + prompt_text
+            )
+
+    parts.append(types.Part.from_text(text=prompt_text))
     content = types.Content(
         role="user",
-        parts=[types.Part.from_text(text=prompt_text)],
+        parts=parts,
     )
 
     async def event_generator():
@@ -455,6 +530,7 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
 
             lore_count = len(load_cave_wall_entries())
             painting_count = len(list_cave_paintings())
+            relic_count = len(list_relics())
             yield _format_sse(
                 "done",
                 {
@@ -462,6 +538,7 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
                     "mode": payload.mode,
                     "lore_count": lore_count,
                     "painting_count": painting_count,
+                    "relic_count": relic_count,
                 },
             )
         except Exception as exc:

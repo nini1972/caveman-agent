@@ -54,6 +54,7 @@ try:
         weave_runes_of_logic,
     )
     from app.council import council_of_epochs
+    from app.multimodal import inspect_cave_artifact
 except ImportError:
     from rag_utils import add_to_vector_store, search_vector_store
     from tools import (
@@ -76,6 +77,7 @@ except ImportError:
         weave_runes_of_logic,
     )
     from council import council_of_epochs
+    from multimodal import inspect_cave_artifact
 
 
 def summarize_ancient_lore() -> str:
@@ -259,6 +261,7 @@ If asked to solve complex math, logic, or data tasks, use the `weave_runes_of_lo
 If the user explicitly asks to summon the Council of Epochs, or asks for a multi-era debate across past, cyberpunk present/near-future, and far future, invoke the `council_of_epochs` tool.
 For normal questions, provide a profound futuristic answer and ALSO use the 'tribe_chief' tool to get the ancient, primitive perspective on the same topic.
 If the user's message arrives as a disembodied voice echoing out of thin air in the cave, explicitly tell the 'tribe_chief' that an unseen voice spoke from empty air beside the fire with no visible body so the Chief can react and name the spirit-voice!
+When the user attaches an image, photo, diagram, or PDF relic (or asks about past cave paintings or uploaded relics), use `inspect_cave_artifact` or your multimodal sight to analyze it scientifically AND clearly describe what is inside it to `tribe_chief` so Chief Grog can react in character (and command `cave_painter` to repaint it in ochre if asked!).
 You should instruct the 'tribe_chief' to record important facts about the user or the world onto the cave wall so the tribe remembers.
 Compare your futuristic wisdom with the tribe's primitive grunts and cave paintings in your final response.
 CRITICAL: Do not enter into an endless back-and-forth conversation with the tribe chief. Command the chief exactly once per user turn, gather the perspective, and then IMMEDIATELY synthesize the final response to the user.""",
@@ -271,6 +274,7 @@ CRITICAL: Do not enter into an endless back-and-forth conversation with the trib
         count_with_stones,
         watch_youtube_crystal,
         read_cave_wall,
+        inspect_cave_artifact,
     ],
 )
 

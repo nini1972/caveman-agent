@@ -28,6 +28,7 @@ try:
         read_cave_wall,
         search_the_wilds,
     )
+    from app.multimodal import inspect_cave_artifact
 except ImportError:
     from tools import (
         carve_on_cave_wall,
@@ -35,6 +36,7 @@ except ImportError:
         read_cave_wall,
         search_the_wilds,
     )
+    from multimodal import inspect_cave_artifact
 
 _COUNCIL_RETRY = types.HttpRetryOptions(attempts=3)
 DEFAULT_MODEL = os.environ.get("CAVEMAN_MODEL", "gemini-3-flash-preview")
@@ -91,7 +93,7 @@ Timekeeper's challenge from the previous round (empty if this is Round 1):
 
 If a challenge is present above, refine your cosmic thesis to integrate the earthly and engineering realities raised.
 Deliver 3 to 5 luminous, profound sentences.""",
-    tools=[read_cave_wall],
+    tools=[read_cave_wall, inspect_cave_artifact],
 )
 
 parallel_epochs = ParallelAgent(

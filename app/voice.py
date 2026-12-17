@@ -114,7 +114,7 @@ _audio_cache: OrderedDict[tuple[str, str], tuple[bytes, str]] = OrderedDict()
 _cache_lock = threading.Lock()
 
 
-def clean_text_for_speech(text: str, max_chars: int = 900) -> str:
+def clean_text_for_speech(text: str, max_chars: int = 1800) -> str:
     """Strips markdown, code blocks, URLs, and excess symbols for natural TTS narration."""
     if not text:
         return ""

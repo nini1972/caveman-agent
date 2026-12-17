@@ -14,7 +14,7 @@
     href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/style.css?v=2" />
+  <link rel="stylesheet" href="/static/style.css?v=3" />
 </head>
 <body>
   <div class="ambient-fire" aria-hidden="true"></div>
@@ -78,6 +78,10 @@
         <div class="stat-pill" title="Real Gemini Image Cave Paintings">
           <span class="stat-dot dot-magenta"></span>
           <span id="stat-paintings">0</span> Paintings
+        </div>
+        <div class="stat-pill" title="Multimodal Relics in Cave Memory">
+          <span class="stat-dot dot-violet"></span>
+          <span id="stat-relics">0</span> Relics
         </div>
         <button id="mobile-wall-toggle" class="icon-btn mobile-only" type="button" title="Toggle Cave Wall">
           📜
@@ -192,7 +196,22 @@
         </div>
 
         <div id="chamber-toast" class="chamber-toast hidden"></div>
+        <div id="attached-relic-bar" class="attached-relic-bar hidden"></div>
         <form id="composer-form" class="composer">
+          <button
+            id="attach-btn"
+            class="attach-btn"
+            type="button"
+            title="Attach photo, diagram, or PDF for the Cave to see (or drag &amp; drop / paste!)"
+          >
+            📎
+          </button>
+          <input
+            id="relic-file-input"
+            type="file"
+            accept="image/*,.pdf,.txt,.md,.json,.csv"
+            class="hidden"
+          />
           <button
             id="mic-btn"
             class="mic-btn"
@@ -221,14 +240,17 @@
         </form>
       </section>
 
-      <!-- RIGHT PANEL: THE LIVING CAVE WALL (CHRONICLE + GALLERY) -->
+      <!-- RIGHT PANEL: THE LIVING CAVE WALL (CHRONICLE + GALLERY + RELICS) -->
       <aside id="wall-panel" class="panel rail-right">
         <div class="wall-tabs" role="tablist">
           <button class="wall-tab active" data-tab="chronicle" type="button">
             📜 Chronicle
           </button>
           <button class="wall-tab" data-tab="gallery" type="button">
-            🎨 Cave Gallery
+            🎨 Gallery
+          </button>
+          <button class="wall-tab" data-tab="relics" type="button">
+            🧳 Relics
           </button>
         </div>
 
@@ -274,8 +296,24 @@
             />
             <button id="paint-submit-btn" class="primary-small-btn" type="submit">🎨 Paint</button>
           </form>
+          <div class="lore-actions-bar">
+            <button id="index-paintings-btn" class="action-pill accent" type="button">
+              👁️ Index Wall Vision
+            </button>
+          </div>
           <div id="paint-feedback" class="inline-toast hidden"></div>
           <div id="gallery-grid" class="gallery-grid"></div>
+        </div>
+
+        <!-- TAB 3: MULTIMODAL RELICS -->
+        <div id="tab-relics" class="wall-tab-body">
+          <div class="lore-actions-bar">
+            <button id="vault-upload-btn" class="action-pill accent" type="button">
+              📎 Upload Photo, Diagram, or PDF
+            </button>
+          </div>
+          <div id="relic-feedback" class="inline-toast hidden"></div>
+          <div id="relics-grid" class="relics-grid"></div>
         </div>
       </aside>
     </main>
@@ -294,6 +332,6 @@
     </div>
   </div>
 
-  <script src="/static/app.js?v=2"></script>
+  <script src="/static/app.js?v=3"></script>
 </body>
 </html>

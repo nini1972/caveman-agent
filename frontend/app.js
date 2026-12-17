@@ -17,6 +17,7 @@
     fireCtx: null,
     fireGain: null,
     fireTimer: null,
+    attachedRelic: null,
   };
 
   const el = {
@@ -34,11 +35,16 @@
     statLore: document.getElementById("stat-lore"),
     statVectors: document.getElementById("stat-vectors"),
     statPaintings: document.getElementById("stat-paintings"),
+    statRelics: document.getElementById("stat-relics"),
     agentRoster: document.getElementById("agent-roster"),
     activeStatusBadge: document.getElementById("active-status-badge"),
+    chamber: document.querySelector(".chamber"),
     chatStream: document.getElementById("chat-stream"),
     composerForm: document.getElementById("composer-form"),
     chamberToast: document.getElementById("chamber-toast"),
+    attachedRelicBar: document.getElementById("attached-relic-bar"),
+    attachBtn: document.getElementById("attach-btn"),
+    relicFileInput: document.getElementById("relic-file-input"),
     composerInput: document.getElementById("composer-input"),
     micBtn: document.getElementById("mic-btn"),
     spiritVoiceBtn: document.getElementById("spirit-voice-btn"),
@@ -56,8 +62,12 @@
     paintForm: document.getElementById("paint-form"),
     paintPromptInput: document.getElementById("paint-prompt-input"),
     paintSubmitBtn: document.getElementById("paint-submit-btn"),
+    indexPaintingsBtn: document.getElementById("index-paintings-btn"),
     paintFeedback: document.getElementById("paint-feedback"),
     galleryGrid: document.getElementById("gallery-grid"),
+    vaultUploadBtn: document.getElementById("vault-upload-btn"),
+    relicFeedback: document.getElementById("relic-feedback"),
+    relicsGrid: document.getElementById("relics-grid"),
     lightbox: document.getElementById("lightbox"),
     lightboxImg: document.getElementById("lightbox-img"),
     lightboxPrompt: document.getElementById("lightbox-prompt"),
@@ -251,13 +261,80 @@
     el.speakingBar.classList.add("hidden");
   }
 
+  function splitSpeechChunks(rawText, maxChars = 900) {
+    const clean = String(rawText || "")
+      .replace(/```[\s\S]*?```/g, " the runes of logic ")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/\/paintings\/\S+/g, "")
+      .replace(/\s+\n/g, "\n")
+      .trim();
+    if (!clean) return [];
+
+    const paragraphs = clean
+      .split(/\n{2,}/)
+      .map((p) => p.replace(/\s+/g, " ").trim())
+      .filter(Boolean);
+
+    const chunks = [];
+    let current = "";
+    const pushCurrent = () => {
+      if (current.trim()) {
+        chunks.push(current.trim());
+        current = "";
+      }
+    };
+
+    for (const para of paragraphs) {
+      if (para.length <= maxChars) {
+        if (current && current.length + 1 + para.length > maxChars) {
+          pushCurrent();
+        }
+        current = current ? `${current} ${para}` : para;
+      } else {
+        pushCurrent();
+        const sentences = para.match(/[^.!?]+[.!?]+(?:\s|$)|[^.!?]+$/g) || [para];
+        for (const sent of sentences) {
+          const s = sent.trim();
+          if (!s) continue;
+          if (current && current.length + 1 + s.length > maxChars) {
+            pushCurrent();
+          }
+          if (s.length > maxChars) {
+            pushCurrent();
+            for (let i = 0; i < s.length; i += maxChars) {
+              chunks.push(s.slice(i, i + maxChars).trim());
+            }
+          } else {
+            current = current ? `${current} ${s}` : s;
+          }
+        }
+      }
+    }
+    pushCurrent();
+    return chunks;
+  }
+
   function enqueueVoice({ text, speaker, label, cardEl, immediate = false }) {
-    if (!text || !text.trim()) return;
+    const chunks = splitSpeechChunks(text, 900);
+    if (!chunks.length) return;
     if (immediate) {
       stopAllVoices();
     }
-    const blobPromise = prefetchAudioBlob(text, speaker).catch(() => null);
-    state.voiceQueue.push({ text, speaker, label, cardEl, blobPromise });
+    const wasIdle = state.voiceQueue.length === 0 && !state.isPlayingVoice;
+    chunks.forEach((chunkText, idx) => {
+      const partLabel = chunks.length > 1 ? `${label} (${idx + 1}/${chunks.length})` : label;
+      const shouldPrefetchNow = idx === 0 && wasIdle;
+      const blobPromise = shouldPrefetchNow
+        ? prefetchAudioBlob(chunkText, speaker).catch(() => null)
+        : null;
+      state.voiceQueue.push({
+        text: chunkText,
+        speaker,
+        label: partLabel,
+        cardEl,
+        blobPromise,
+      });
+    });
     processVoiceQueue();
   }
 
@@ -552,6 +629,7 @@
       el.statLore.textContent = data.lore_count ?? 0;
       el.statVectors.textContent = data.vector_count ?? 0;
       el.statPaintings.textContent = data.painting_count ?? 0;
+      if (el.statRelics) el.statRelics.textContent = data.relic_count ?? 0;
       if (!state.roster.length && Array.isArray(data.agents)) {
         renderRoster(data.agents);
       }
@@ -581,6 +659,14 @@
               ? `<span class="similarity-badge">${Math.round(entry.similarity * 100)}% match</span>`
               : "";
           const authorTag = entry.author ? `${escapeHtml(entry.author)} &bull; ` : "";
+          const hasImageThumb =
+            entry.url &&
+            (entry.kind === "image" ||
+              entry.type === "painting" ||
+              /\.(png|jpe?g|webp|gif)$/i.test(entry.url));
+          const thumbHtml = hasImageThumb
+            ? `<img class="lore-thumb" src="${escapeHtml(entry.url)}" alt="${escapeHtml(entry.title || "Cave Vision")}" data-title="${escapeHtml(entry.title || entry.fact)}" data-time="${escapeHtml(entry.timestamp)}" loading="lazy" />`
+            : "";
           return `
             <div class="lore-card ${isSummary ? "summary" : ""}">
               <div class="lore-card-head">
@@ -588,10 +674,16 @@
                 ${simBadge}
               </div>
               <div>${escapeHtml(entry.fact)}</div>
+              ${thumbHtml}
             </div>
           `;
         })
         .join("");
+      el.loreList.querySelectorAll(".lore-thumb").forEach((img) => {
+        img.addEventListener("click", () => {
+          openLightbox(img.getAttribute("src"), img.dataset.title, img.dataset.time);
+        });
+      });
     } catch (err) {
       el.loreList.innerHTML = `<div class="lore-card">Failed to read cave wall: ${escapeHtml(err.message)}</div>`;
     }
@@ -606,11 +698,12 @@
     el.galleryGrid.innerHTML = paintings
       .map(
         (p) => `
-      <div class="gallery-card" data-url="${escapeHtml(p.url)}" data-prompt="${escapeHtml(p.prompt)}" data-time="${escapeHtml(p.created_at)}">
+      <div class="gallery-card" data-url="${escapeHtml(p.url)}" data-prompt="${escapeHtml(p.title ? p.title + ' — ' + p.prompt : p.prompt)}" data-time="${escapeHtml(p.created_at)}">
         <img src="${escapeHtml(p.url)}" alt="${escapeHtml(p.prompt)}" loading="lazy" />
         <div class="gallery-card-meta">
-          <div class="gallery-card-prompt">${escapeHtml(p.prompt)}</div>
-          <div class="gallery-card-time">${escapeHtml(formatTimestamp(p.created_at))}</div>
+          <div class="gallery-card-prompt">${escapeHtml(p.title || p.prompt)}</div>
+          ${p.caveman_impression ? `<div class="relic-card-impression">${escapeHtml(p.caveman_impression)}</div>` : ""}
+          <div class="gallery-card-time">${escapeHtml(formatTimestamp(p.created_at))}${p.visual_indexed ? " &bull; 👁️ Indexed" : ""}</div>
         </div>
       </div>`
       )
@@ -645,7 +738,151 @@
     el.lightboxImg.src = "";
   }
 
-  function createTurnSkeleton(userText, mode, spoken) {
+  function setAttachedRelic(relic) {
+    state.attachedRelic = relic || null;
+    if (!el.attachedRelicBar) return;
+    if (!relic) {
+      el.attachedRelicBar.classList.add("hidden");
+      el.attachedRelicBar.innerHTML = "";
+      return;
+    }
+    const thumb =
+      relic.kind === "image"
+        ? `<img class="attached-relic-thumb" src="${escapeHtml(relic.url)}" alt="${escapeHtml(relic.title)}" />`
+        : `<span>📄</span>`;
+    el.attachedRelicBar.innerHTML = `
+      ${thumb}
+      <div style="min-width:0;flex:1;">
+        <strong>${escapeHtml(relic.title)}</strong>
+        <span style="opacity:0.75;"> (${escapeHtml(relic.original_name)})</span>
+      </div>
+      <button id="clear-attached-relic-btn" class="ghost-btn small" type="button" title="Detach relic">✕</button>
+    `;
+    el.attachedRelicBar.classList.remove("hidden");
+    const clearBtn = document.getElementById("clear-attached-relic-btn");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", () => setAttachedRelic(null));
+    }
+  }
+
+  function renderRelics(relics) {
+    if (!el.relicsGrid) return;
+    if (!relics || !relics.length) {
+      el.relicsGrid.innerHTML = `<div class="lore-card">No multimodal relics yet. Drop an image, diagram, or PDF into the cave!</div>`;
+      return;
+    }
+
+    el.relicsGrid.innerHTML = relics
+      .map((r) => {
+        const media =
+          r.kind === "image"
+            ? `<img class="relic-card-thumb" src="${escapeHtml(r.url)}" alt="${escapeHtml(r.title)}" data-url="${escapeHtml(r.url)}" data-title="${escapeHtml(r.title)}" data-time="${escapeHtml(r.created_at)}" loading="lazy" />`
+            : `<div class="relic-doc-banner"><span>📄</span><span>${escapeHtml(r.original_name)} (${escapeHtml(r.kind.toUpperCase())})</span></div>`;
+        return `
+          <div class="relic-card" data-relic-id="${escapeHtml(r.id)}">
+            ${media}
+            <div class="relic-card-body">
+              <div class="relic-card-title">${escapeHtml(r.title)}</div>
+              <div class="relic-card-summary">${escapeHtml(r.visual_summary)}</div>
+              <div class="relic-card-impression">"${escapeHtml(r.caveman_impression)}"</div>
+              <div class="relic-card-actions">
+                <button class="action-pill relic-ask-btn" type="button" data-id="${escapeHtml(r.id)}">🔮 Ask Cave</button>
+                <button class="action-pill accent relic-repaint-btn" type="button" data-id="${escapeHtml(r.id)}">🎨 Repaint</button>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    el.relicsGrid.querySelectorAll(".relic-card-thumb").forEach((img) => {
+      img.addEventListener("click", () => {
+        openLightbox(img.dataset.url, img.dataset.title, img.dataset.time);
+      });
+    });
+
+    el.relicsGrid.querySelectorAll(".relic-ask-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const found = relics.find((x) => x.id === btn.dataset.id);
+        if (found) {
+          setAttachedRelic(found);
+          el.composerInput.focus();
+          showChamberToast(`📎 Attached '${found.title}' — ask the Oracle or Council anything about it!`, 4500);
+        }
+      });
+    });
+
+    el.relicsGrid.querySelectorAll(".relic-repaint-btn").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const found = relics.find((x) => x.id === btn.dataset.id);
+        if (!found) return;
+        btn.disabled = true;
+        showToast(el.relicFeedback, `Repainting '${found.title}' in prehistoric ochre...`, 12000);
+        try {
+          const res = await fetch("/api/paintings/generate", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              prompt: `Prehistoric caveman reinterpretation of '${found.title}': ${found.visual_summary}`,
+            }),
+          });
+          const data = await res.json();
+          showToast(el.relicFeedback, data.message || "Repainted onto the Cave Wall!");
+          renderGallery(data.paintings || []);
+          refreshStatus();
+          loadLore(el.loreSearchInput.value.trim());
+        } catch (err) {
+          showToast(el.relicFeedback, `Repaint failed: ${err.message}`);
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function loadRelics() {
+    try {
+      const res = await fetch("/api/relics");
+      const data = await res.json();
+      renderRelics(data.relics || []);
+    } catch (err) {
+      console.error("Failed to load relics:", err);
+    }
+  }
+
+  async function uploadRelicFile(file, attachToComposer = true) {
+    if (!file) return;
+    showChamberToast(`👁️ Cave spirits inspecting '${file.name}'...`, 0);
+    try {
+      const res = await fetch("/api/relics/upload", {
+        method: "POST",
+        headers: {
+          "Content-Type": file.type || "application/octet-stream",
+          "X-Filename": encodeURIComponent(file.name || "artifact.png"),
+        },
+        body: file,
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.detail || `HTTP ${res.status}`);
+      }
+      const relic = data.relic;
+      if (attachToComposer) {
+        setAttachedRelic(relic);
+      }
+      showChamberToast(
+        `✨ Remembered '${relic.title}'! Chief Grog says: "${relic.caveman_impression}"`,
+        7000
+      );
+      refreshStatus();
+      loadLore(el.loreSearchInput.value.trim());
+      loadRelics();
+    } catch (err) {
+      showChamberToast(`Failed to read relic: ${err.message}`, 6500);
+    }
+  }
+
+  function createTurnSkeleton(userText, mode, spoken, relic = null) {
     const welcome = el.chatStream.querySelector(".welcome-tablet");
     if (welcome) welcome.remove();
 
@@ -659,6 +896,15 @@
       badge.className = "voice-echo-badge";
       badge.textContent = "🎙️ Unseen Spirit Voice Echoing in the Cave";
       userBubble.appendChild(badge);
+    }
+    if (relic) {
+      const preview = document.createElement("div");
+      preview.className = "user-relic-preview";
+      preview.innerHTML =
+        relic.kind === "image"
+          ? `<img src="${escapeHtml(relic.url)}" alt="${escapeHtml(relic.title)}" />`
+          : `<span class="voice-echo-badge">📄 ${escapeHtml(relic.title)}</span>`;
+      userBubble.appendChild(preview);
     }
     const textDiv = document.createElement("div");
     textDiv.textContent = userText;
@@ -726,6 +972,9 @@
     if (!trimmed || state.streaming) return;
 
     const spoken = typeof spokenOverride === "boolean" ? spokenOverride : state.spiritMode;
+    const attachedRelic = state.attachedRelic;
+    setAttachedRelic(null);
+
     if (state.voiceEnabled) {
       stopAllVoices();
     }
@@ -733,7 +982,12 @@
     state.streaming = true;
     el.sendBtn.disabled = true;
     const mode = state.mode;
-    const { trace, responseMount, councilState } = createTurnSkeleton(trimmed, mode, spoken);
+    const { trace, responseMount, councilState } = createTurnSkeleton(
+      trimmed,
+      mode,
+      spoken,
+      attachedRelic
+    );
 
     const activeToolPills = new Map();
     let oracleBubble = null;
@@ -755,6 +1009,7 @@
           mode,
           session_id: state.sessionIds[mode],
           spoken,
+          relic_id: attachedRelic ? attachedRelic.id : null,
         }),
       });
 
@@ -1042,8 +1297,76 @@
       document.querySelectorAll(".wall-tab").forEach((b) => b.classList.toggle("active", b === tabBtn));
       document.getElementById("tab-chronicle").classList.toggle("active", target === "chronicle");
       document.getElementById("tab-gallery").classList.toggle("active", target === "gallery");
+      document.getElementById("tab-relics").classList.toggle("active", target === "relics");
     });
   });
+
+  if (el.attachBtn && el.relicFileInput) {
+    el.attachBtn.addEventListener("click", () => el.relicFileInput.click());
+    el.relicFileInput.addEventListener("change", () => {
+      const file = el.relicFileInput.files?.[0];
+      if (file) uploadRelicFile(file, true);
+      el.relicFileInput.value = "";
+    });
+  }
+
+  if (el.vaultUploadBtn && el.relicFileInput) {
+    el.vaultUploadBtn.addEventListener("click", () => el.relicFileInput.click());
+  }
+
+  if (el.chamber) {
+    el.chamber.addEventListener("dragover", (e) => {
+      e.preventDefault();
+      el.chamber.classList.add("drag-over");
+    });
+    el.chamber.addEventListener("dragleave", () => {
+      el.chamber.classList.remove("drag-over");
+    });
+    el.chamber.addEventListener("drop", (e) => {
+      e.preventDefault();
+      el.chamber.classList.remove("drag-over");
+      const file = e.dataTransfer?.files?.[0];
+      if (file) uploadRelicFile(file, true);
+    });
+  }
+
+  el.composerInput.addEventListener("paste", (e) => {
+    const items = e.clipboardData?.items || [];
+    for (const item of items) {
+      if (item.kind === "file") {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          uploadRelicFile(file, true);
+          break;
+        }
+      }
+    }
+  });
+
+  if (el.indexPaintingsBtn) {
+    el.indexPaintingsBtn.addEventListener("click", async () => {
+      el.indexPaintingsBtn.disabled = true;
+      showToast(el.paintFeedback, "Oracle Vision is inspecting all cave paintings...", 15000);
+      try {
+        const res = await fetch("/api/paintings/index", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+        renderGallery(data.paintings || []);
+        refreshStatus();
+        loadLore(el.loreSearchInput.value.trim());
+        showToast(
+          el.paintFeedback,
+          `Indexed ${data.indexed_count} painting(s) (${data.skipped_count} already indexed).`,
+          6000
+        );
+      } catch (err) {
+        showToast(el.paintFeedback, `Vision indexing failed: ${err.message}`);
+      } finally {
+        el.indexPaintingsBtn.disabled = false;
+      }
+    });
+  }
 
   el.loreSearchInput.addEventListener("input", () => {
     clearTimeout(state.searchTimer);
@@ -1142,4 +1465,5 @@
   refreshStatus();
   loadLore();
   loadPaintings();
+  loadRelics();
 })();
