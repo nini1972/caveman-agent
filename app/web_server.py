@@ -34,7 +34,7 @@ if sys.platform == "win32":
         sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from google.adk.runners import Runner
 from google.adk.sessions import InMemorySessionService
@@ -51,6 +51,7 @@ from app.tools import (
     load_cave_wall_entries,
     paint_real_cave_painting,
 )
+from app.voice import DEFAULT_TTS_MODEL, VOICE_PROFILES, synthesize_speech
 
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
 os.makedirs(PAINTINGS_DIR, exist_ok=True)
@@ -175,6 +176,12 @@ class ChatStreamRequest(BaseModel):
     mode: Literal["oracle", "council"] = "oracle"
     session_id: Optional[str] = None
     user_id: str = "echo_of_tomorrow"
+    spoken: bool = False
+
+
+class VoiceSpeakRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=6000)
+    speaker: str = Field(default="oracle", max_length=60)
 
 
 def _extract_painting_url(text: str) -> Optional[str]:
@@ -226,6 +233,8 @@ async def get_status() -> dict[str, Any]:
         "lore_count": len(lore_entries),
         "vector_count": vector_count,
         "painting_count": len(paintings),
+        "voice_enabled": True,
+        "tts_model": DEFAULT_TTS_MODEL,
         "agents": AGENT_ROSTER,
     }
 
@@ -306,6 +315,36 @@ async def generate_painting(payload: PaintingGenerateRequest) -> dict[str, Any]:
     }
 
 
+@web_app.get("/api/voice/profiles")
+async def get_voice_profiles() -> dict[str, Any]:
+    return {
+        "model": DEFAULT_TTS_MODEL,
+        "profiles": {
+            key: {"voice_name": val["voice_name"], "label": val["label"]}
+            for key, val in VOICE_PROFILES.items()
+        },
+    }
+
+
+@web_app.post("/api/voice/speak")
+async def speak_voice(payload: VoiceSpeakRequest) -> Response:
+    try:
+        audio_bytes, mime_type = await asyncio.to_thread(
+            synthesize_speech,
+            payload.text,
+            payload.speaker,
+        )
+        return Response(
+            content=audio_bytes,
+            media_type=mime_type,
+            headers={"Cache-Control": "no-store"},
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Voice synthesis failed: {exc}")
+
+
 @web_app.post("/api/chat/stream")
 async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
     user_text = payload.message.strip()
@@ -330,9 +369,16 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
         )
 
     session_id = session.id
+    prompt_text = (
+        "[A disembodied human voice echoes through the cave out of thin air — no body is visible "
+        "beside the fire! The Tribe Chief hears the voice directly from the empty air.]\n\n"
+        + user_text
+        if payload.spoken
+        else user_text
+    )
     content = types.Content(
         role="user",
-        parts=[types.Part.from_text(text=user_text)],
+        parts=[types.Part.from_text(text=prompt_text)],
     )
 
     async def event_generator():
@@ -367,15 +413,15 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
                             fr = part.function_response
                             preview = _stringify_response(fr.response)
                             painting_url = _extract_painting_url(preview)
-                            yield _format_sse(
-                                "tool_result",
-                                {
-                                    "author": author,
-                                    "tool_name": fr.name,
-                                    "preview": preview[:500],
-                                    "painting_url": painting_url,
-                                },
-                            )
+                            tool_payload: dict[str, Any] = {
+                                "author": author,
+                                "tool_name": fr.name,
+                                "preview": preview[:500],
+                                "painting_url": painting_url,
+                            }
+                            if fr.name == "tribe_chief":
+                                tool_payload["full_text"] = preview[:4000]
+                            yield _format_sse("tool_result", tool_payload)
                         elif getattr(part, "text", None):
                             text_val = part.text
                             painting_url = _extract_painting_url(text_val)

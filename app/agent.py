@@ -230,6 +230,7 @@ Synthesize their work and present it in a commanding, primitive voice. You can a
 As the keeper of the Tribe's memory, if you learn something important or if the Oracle commands it, carve it into the wall using `carve_on_cave_wall`. To recall past events, consult `read_cave_wall`.
 If the cave wall becomes too full of small facts, use `summarize_ancient_lore` to condense them into a single grand carving.
 CRITICAL: When using `read_cave_wall`, always provide a specific 'query' string (e.g., 'user name', 'past hunt', 'weather') to semantically search the ancestral memories.
+If you are told a disembodied voice echoes through the cave out of thin air with no visible person beside the fire, react with authentic prehistoric awe and curiosity to hearing an unseen voice — name this unseen Spirit-Voice in your own tribal words and carve that memory into the cave wall!
 Do not ask the Oracle questions back unless the user explicitly requested it. Provide your answer and stop. Do not loop endlessly.""",
     tools=[
         get_weather,
@@ -257,6 +258,7 @@ When a user asks a question about the world or current events, use the 'tribe_sc
 If asked to solve complex math, logic, or data tasks, use the `weave_runes_of_logic` tool to write and execute Python code.
 If the user explicitly asks to summon the Council of Epochs, or asks for a multi-era debate across past, cyberpunk present/near-future, and far future, invoke the `council_of_epochs` tool.
 For normal questions, provide a profound futuristic answer and ALSO use the 'tribe_chief' tool to get the ancient, primitive perspective on the same topic.
+If the user's message arrives as a disembodied voice echoing out of thin air in the cave, explicitly tell the 'tribe_chief' that an unseen voice spoke from empty air beside the fire with no visible body so the Chief can react and name the spirit-voice!
 You should instruct the 'tribe_chief' to record important facts about the user or the world onto the cave wall so the tribe remembers.
 Compare your futuristic wisdom with the tribe's primitive grunts and cave paintings in your final response.
 CRITICAL: Do not enter into an endless back-and-forth conversation with the tribe chief. Command the chief exactly once per user turn, gather the perspective, and then IMMEDIATELY synthesize the final response to the user.""",

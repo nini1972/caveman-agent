@@ -5,11 +5,29 @@
     roster: [],
     streaming: false,
     searchTimer: null,
+    voiceEnabled: true,
+    spiritMode: false,
+    listening: false,
+    recognition: null,
+    voiceQueue: [],
+    isPlayingVoice: false,
+    currentAudio: null,
+    currentSpeakingCard: null,
+    fireAudioOn: false,
+    fireCtx: null,
+    fireGain: null,
+    fireTimer: null,
   };
 
   const el = {
     modeOracleBtn: document.getElementById("mode-oracle-btn"),
     modeCouncilBtn: document.getElementById("mode-council-btn"),
+    voiceToggleBtn: document.getElementById("voice-toggle-btn"),
+    fireAudioBtn: document.getElementById("fire-audio-btn"),
+    speakingBar: document.getElementById("speaking-bar"),
+    speakingLabel: document.getElementById("speaking-label"),
+    skipVoiceBtn: document.getElementById("skip-voice-btn"),
+    stopVoiceBtn: document.getElementById("stop-voice-btn"),
     bannerIcon: document.getElementById("banner-icon"),
     bannerTitle: document.getElementById("banner-title"),
     bannerDesc: document.getElementById("banner-desc"),
@@ -21,6 +39,8 @@
     chatStream: document.getElementById("chat-stream"),
     composerForm: document.getElementById("composer-form"),
     composerInput: document.getElementById("composer-input"),
+    micBtn: document.getElementById("mic-btn"),
+    spiritVoiceBtn: document.getElementById("spirit-voice-btn"),
     sendBtn: document.getElementById("send-btn"),
     newSessionBtn: document.getElementById("new-session-btn"),
     loreSearchInput: document.getElementById("lore-search-input"),
@@ -125,6 +145,277 @@
     setTimeout(() => {
       targetEl.classList.add("hidden");
     }, timeoutMs);
+  }
+
+  // --- VOICE PLAYBACK QUEUE (VOICES AROUND THE CAMPFIRE) ---
+  function clearSpeakingHighlight() {
+    if (state.currentSpeakingCard) {
+      state.currentSpeakingCard.classList.remove("is-speaking");
+      state.currentSpeakingCard = null;
+    }
+  }
+
+  function stopAllVoices() {
+    state.voiceQueue = [];
+    if (state.currentAudio) {
+      state.currentAudio.pause();
+      if (state.currentAudio.src && state.currentAudio.src.startsWith("blob:")) {
+        URL.revokeObjectURL(state.currentAudio.src);
+      }
+      state.currentAudio = null;
+    }
+    state.isPlayingVoice = false;
+    clearSpeakingHighlight();
+    el.speakingBar.classList.add("hidden");
+  }
+
+  function skipCurrentVoice() {
+    if (state.currentAudio) {
+      state.currentAudio.pause();
+      state.currentAudio.dispatchEvent(new Event("ended"));
+    }
+  }
+
+  function prefetchAudioBlob(text, speaker) {
+    return fetch("/api/voice/speak", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, speaker }),
+    }).then((res) => {
+      if (!res.ok) throw new Error(`TTS HTTP ${res.status}`);
+      return res.blob();
+    });
+  }
+
+  async function processVoiceQueue() {
+    if (state.isPlayingVoice || !state.voiceQueue.length) return;
+    state.isPlayingVoice = true;
+
+    while (state.voiceQueue.length) {
+      const item = state.voiceQueue.shift();
+      // Start prefetching next item in background so speakers flow smoothly
+      if (state.voiceQueue.length && !state.voiceQueue[0].blobPromise) {
+        const nextItem = state.voiceQueue[0];
+        nextItem.blobPromise = prefetchAudioBlob(nextItem.text, nextItem.speaker).catch(() => null);
+      }
+
+      el.speakingLabel.textContent = `Speaking: ${item.label}`;
+      el.speakingBar.classList.remove("hidden");
+      clearSpeakingHighlight();
+      if (item.cardEl) {
+        item.cardEl.classList.add("is-speaking");
+        state.currentSpeakingCard = item.cardEl;
+      }
+
+      try {
+        const blob = item.blobPromise
+          ? await item.blobPromise
+          : await prefetchAudioBlob(item.text, item.speaker);
+        if (!blob) continue;
+
+        const audioUrl = URL.createObjectURL(blob);
+        const audio = new Audio(audioUrl);
+        state.currentAudio = audio;
+
+        await new Promise((resolve) => {
+          const cleanup = () => {
+            URL.revokeObjectURL(audioUrl);
+            if (state.currentAudio === audio) state.currentAudio = null;
+            resolve();
+          };
+          audio.addEventListener("ended", cleanup, { once: true });
+          audio.addEventListener("error", cleanup, { once: true });
+          audio.play().catch(cleanup);
+        });
+      } catch (err) {
+        console.warn("Campfire voice error:", err);
+      }
+    }
+
+    state.isPlayingVoice = false;
+    clearSpeakingHighlight();
+    el.speakingBar.classList.add("hidden");
+  }
+
+  function enqueueVoice({ text, speaker, label, cardEl, immediate = false }) {
+    if (!text || !text.trim()) return;
+    if (immediate) {
+      stopAllVoices();
+    }
+    const blobPromise = prefetchAudioBlob(text, speaker).catch(() => null);
+    state.voiceQueue.push({ text, speaker, label, cardEl, blobPromise });
+    processVoiceQueue();
+  }
+
+  function attachSpeakButton(headerEl, getTextFn, speaker, label, cardEl) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "speak-card-btn";
+    btn.title = `Hear ${label}`;
+    btn.textContent = "🔊 Speak";
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const textVal = typeof getTextFn === "function" ? getTextFn() : getTextFn;
+      enqueueVoice({ text: textVal, speaker, label, cardEl, immediate: true });
+    });
+    headerEl.appendChild(btn);
+  }
+
+  // --- PROCEDURAL WEB AUDIO CAMPFIRE CRACKLE ---
+  function toggleFireAmbience() {
+    if (state.fireAudioOn) {
+      state.fireAudioOn = false;
+      if (state.fireTimer) {
+        clearInterval(state.fireTimer);
+        state.fireTimer = null;
+      }
+      if (state.fireCtx) {
+        state.fireCtx.close().catch(() => {});
+        state.fireCtx = null;
+        state.fireGain = null;
+      }
+      el.fireAudioBtn.textContent = "🔥 Crackle: OFF";
+      el.fireAudioBtn.classList.remove("active");
+      return;
+    }
+
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) {
+      showToast(el.loreFeedback, "Web Audio is not supported in this browser.");
+      return;
+    }
+
+    const ctx = new AudioCtx();
+    const master = ctx.createGain();
+    master.gain.value = 0.09;
+    master.connect(ctx.destination);
+
+    // Warm brown-noise hearth rumble
+    const bufferSize = ctx.sampleRate * 2;
+    const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
+    const output = noiseBuffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      output[i] = (lastOut + 0.02 * white) / 1.02;
+      lastOut = output[i];
+      output[i] *= 2.4;
+    }
+
+    const rumble = ctx.createBufferSource();
+    rumble.buffer = noiseBuffer;
+    rumble.loop = true;
+
+    const lowpass = ctx.createBiquadFilter();
+    lowpass.type = "lowpass";
+    lowpass.frequency.value = 260;
+
+    rumble.connect(lowpass);
+    lowpass.connect(master);
+    rumble.start();
+
+    // Gentle randomized fire crackle pops
+    const timer = setInterval(() => {
+      if (!state.fireAudioOn || ctx.state !== "running") return;
+      if (Math.random() > 0.65) return;
+
+      const popLen = Math.floor(ctx.sampleRate * 0.035);
+      const popBuf = ctx.createBuffer(1, popLen, ctx.sampleRate);
+      const data = popBuf.getChannelData(0);
+      for (let i = 0; i < popLen; i++) {
+        data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (popLen * 0.2));
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = popBuf;
+
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 1400 + Math.random() * 2400;
+      bp.Q.value = 2.5;
+
+      const popGain = ctx.createGain();
+      popGain.gain.value = 0.2 + Math.random() * 0.35;
+
+      src.connect(bp);
+      bp.connect(popGain);
+      popGain.connect(master);
+      src.start();
+    }, 180);
+
+    state.fireCtx = ctx;
+    state.fireGain = master;
+    state.fireTimer = timer;
+    state.fireAudioOn = true;
+    el.fireAudioBtn.textContent = "🔥 Crackle: ON";
+    el.fireAudioBtn.classList.add("active");
+  }
+
+  // --- MICROPHONE VOICE INPUT ---
+  function toggleSpiritMode(forceVal) {
+    state.spiritMode = typeof forceVal === "boolean" ? forceVal : !state.spiritMode;
+    el.spiritVoiceBtn.classList.toggle("active", state.spiritMode);
+  }
+
+  function setupMicrophone() {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      el.micBtn.addEventListener("click", () => {
+        toggleSpiritMode(true);
+        showToast(
+          el.loreFeedback,
+          "Browser speech mic unavailable here — enabled 👻 Spirit Voice mode for typed messages!"
+        );
+      });
+      return;
+    }
+
+    const rec = new SpeechRec();
+    rec.lang = "en-US";
+    rec.interimResults = true;
+    rec.continuous = false;
+
+    rec.onstart = () => {
+      state.listening = true;
+      el.micBtn.classList.add("listening");
+      el.micBtn.textContent = "🔴";
+    };
+
+    rec.onresult = (event) => {
+      let transcript = "";
+      let isFinal = false;
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        transcript += event.results[i][0].transcript;
+        if (event.results[i].isFinal) isFinal = true;
+      }
+      el.composerInput.value = transcript;
+      if (isFinal && transcript.trim() && !state.streaming) {
+        el.composerInput.value = "";
+        sendMessage(transcript.trim(), true);
+      }
+    };
+
+    rec.onerror = () => {
+      state.listening = false;
+      el.micBtn.classList.remove("listening");
+      el.micBtn.textContent = "🎙️";
+    };
+
+    rec.onend = () => {
+      state.listening = false;
+      el.micBtn.classList.remove("listening");
+      el.micBtn.textContent = "🎙️";
+    };
+
+    state.recognition = rec;
+    el.micBtn.addEventListener("click", () => {
+      if (state.listening) {
+        rec.stop();
+      } else {
+        stopAllVoices();
+        rec.start();
+      }
+    });
   }
 
   function setMode(nextMode) {
@@ -279,7 +570,7 @@
     el.lightboxImg.src = "";
   }
 
-  function createTurnSkeleton(userText, mode) {
+  function createTurnSkeleton(userText, mode, spoken) {
     const welcome = el.chatStream.querySelector(".welcome-tablet");
     if (welcome) welcome.remove();
 
@@ -288,7 +579,15 @@
 
     const userBubble = document.createElement("div");
     userBubble.className = "user-bubble";
-    userBubble.textContent = userText;
+    if (spoken) {
+      const badge = document.createElement("div");
+      badge.className = "voice-echo-badge";
+      badge.textContent = "🎙️ Unseen Spirit Voice Echoing in the Cave";
+      userBubble.appendChild(badge);
+    }
+    const textDiv = document.createElement("div");
+    textDiv.textContent = userText;
+    userBubble.appendChild(textDiv);
     turn.appendChild(userBubble);
 
     const trace = document.createElement("div");
@@ -347,18 +646,30 @@
     container.appendChild(box);
   }
 
-  async function sendMessage(text) {
+  async function sendMessage(text, spokenOverride = null) {
     const trimmed = text.trim();
     if (!trimmed || state.streaming) return;
+
+    const spoken = typeof spokenOverride === "boolean" ? spokenOverride : state.spiritMode;
+    if (state.voiceEnabled) {
+      stopAllVoices();
+    }
 
     state.streaming = true;
     el.sendBtn.disabled = true;
     const mode = state.mode;
-    const { trace, responseMount, councilState } = createTurnSkeleton(trimmed, mode);
+    const { trace, responseMount, councilState } = createTurnSkeleton(trimmed, mode, spoken);
 
     const activeToolPills = new Map();
+    let oracleBubble = null;
     let oracleBubbleBody = null;
     let oracleAccumulated = "";
+
+    const epochLabels = {
+      primal_chief: "Primal Chief (10,000 BC)",
+      neon_tinkerer: "Neon Tinkerer (2089 AD)",
+      cosmic_oracle: "Cosmic Oracle (Year 10,000)",
+    };
 
     try {
       const response = await fetch("/api/chat/stream", {
@@ -368,6 +679,7 @@
           message: trimmed,
           mode,
           session_id: state.sessionIds[mode],
+          spoken,
         }),
       });
 
@@ -397,6 +709,30 @@
             pill.classList.add("done");
             pill.textContent = `✓ ${data.tool_name}`;
           }
+          if (data.tool_name === "tribe_chief" && data.full_text && mode === "oracle") {
+            const chiefCard = document.createElement("div");
+            chiefCard.className = "chief-bubble";
+            chiefCard.innerHTML = `
+              <div class="chief-bubble-header"><span>🔥</span><span>Chief Grog (from the Fire)</span></div>
+              <div class="md-body">${renderMarkdown(data.full_text)}</div>
+            `;
+            attachSpeakButton(
+              chiefCard.querySelector(".chief-bubble-header"),
+              data.full_text,
+              "tribe_chief",
+              "Chief Grog (10,000 BC)",
+              chiefCard
+            );
+            responseMount.appendChild(chiefCard);
+            if (state.voiceEnabled) {
+              enqueueVoice({
+                text: data.full_text,
+                speaker: "tribe_chief",
+                label: "Chief Grog (10,000 BC)",
+                cardEl: chiefCard,
+              });
+            }
+          }
           if (data.painting_url) {
             appendInlinePainting(responseMount, data.painting_url);
           }
@@ -412,40 +748,88 @@
               const card = document.createElement("div");
               card.className = "epoch-round";
               card.innerHTML = `
-                <div class="epoch-round-label">Round ${roundNum}</div>
+                <div class="epoch-round-label" style="display:flex;align-items:center;"><span>Round ${roundNum}</span></div>
                 <div class="md-body">${renderMarkdown(data.text)}</div>
               `;
+              const label = `${epochLabels[author]} — Round ${roundNum}`;
+              attachSpeakButton(
+                card.querySelector(".epoch-round-label"),
+                data.text,
+                author,
+                label,
+                card
+              );
               col.appendChild(card);
+              if (state.voiceEnabled) {
+                enqueueVoice({ text: data.text, speaker: author, label, cardEl: card });
+              }
             } else if (author === "council_moderator") {
               const critiques = councilState.arena.querySelector(".council-critiques");
               const box = document.createElement("div");
               box.className = "council-critique-box";
               box.innerHTML = `
-                <div class="council-critique-title">⏳ CHRONOS TIMEKEEPER</div>
+                <div class="council-critique-title" style="display:flex;align-items:center;"><span>⏳ CHRONOS TIMEKEEPER</span></div>
                 <div class="md-body">${renderMarkdown(data.text)}</div>
               `;
+              attachSpeakButton(
+                box.querySelector(".council-critique-title"),
+                data.text,
+                "council_moderator",
+                "Chronos Timekeeper",
+                box
+              );
               critiques.appendChild(box);
+              if (state.voiceEnabled) {
+                enqueueVoice({
+                  text: data.text,
+                  speaker: "council_moderator",
+                  label: "Chronos Timekeeper",
+                  cardEl: box,
+                });
+              }
             } else {
               const verdicts = councilState.arena.querySelector(".council-verdicts");
               const box = document.createElement("div");
               box.className = "council-verdict-box";
               box.innerHTML = `
-                <div class="council-verdict-title">✨ GRAND VERDICT OF THE THREE EPOCHS</div>
+                <div class="council-verdict-title" style="display:flex;align-items:center;"><span>✨ GRAND VERDICT OF THE THREE EPOCHS</span></div>
                 <div class="md-body">${renderMarkdown(data.text)}</div>
               `;
+              attachSpeakButton(
+                box.querySelector(".council-verdict-title"),
+                data.text,
+                "council_synthesizer",
+                "Eternal Council Voice",
+                box
+              );
               verdicts.appendChild(box);
               if (data.painting_url) appendInlinePainting(box, data.painting_url);
+              if (state.voiceEnabled) {
+                enqueueVoice({
+                  text: data.text,
+                  speaker: "council_synthesizer",
+                  label: "Eternal Council Voice",
+                  cardEl: box,
+                });
+              }
             }
           } else {
             if (!oracleBubbleBody) {
-              const bubble = document.createElement("div");
-              bubble.className = "agent-bubble";
-              bubble.innerHTML = `
+              oracleBubble = document.createElement("div");
+              oracleBubble.className = "agent-bubble";
+              oracleBubble.innerHTML = `
                 <div class="agent-bubble-header"><span>🔮</span><span>The Oracle &amp; Tribe</span></div>
                 <div class="md-body"></div>
               `;
-              oracleBubbleBody = bubble.querySelector(".md-body");
-              responseMount.appendChild(bubble);
+              oracleBubbleBody = oracleBubble.querySelector(".md-body");
+              attachSpeakButton(
+                oracleBubble.querySelector(".agent-bubble-header"),
+                () => oracleAccumulated,
+                "oracle",
+                "The Oracle (Year 10,000)",
+                oracleBubble
+              );
+              responseMount.appendChild(oracleBubble);
             }
             oracleAccumulated = oracleAccumulated
               ? `${oracleAccumulated}\n\n${data.text}`
@@ -465,6 +849,14 @@
               badge.textContent = "Verdict Forged";
               badge.className = "badge badge-idle";
             }
+          }
+          if (mode === "oracle" && oracleAccumulated && state.voiceEnabled) {
+            enqueueVoice({
+              text: oracleAccumulated,
+              speaker: "oracle",
+              label: "The Oracle (Year 10,000)",
+              cardEl: oracleBubble,
+            });
           }
           highlightAgent(null);
           refreshStatus();
@@ -519,6 +911,20 @@
   el.modeOracleBtn.addEventListener("click", () => setMode("oracle"));
   el.modeCouncilBtn.addEventListener("click", () => setMode("council"));
 
+  el.voiceToggleBtn.addEventListener("click", () => {
+    state.voiceEnabled = !state.voiceEnabled;
+    el.voiceToggleBtn.textContent = state.voiceEnabled ? "🔊 Voices: ON" : "🔇 Voices: OFF";
+    el.voiceToggleBtn.classList.toggle("active", state.voiceEnabled);
+    if (!state.voiceEnabled) {
+      stopAllVoices();
+    }
+  });
+
+  el.fireAudioBtn.addEventListener("click", toggleFireAmbience);
+  el.skipVoiceBtn.addEventListener("click", skipCurrentVoice);
+  el.stopVoiceBtn.addEventListener("click", stopAllVoices);
+  el.spiritVoiceBtn.addEventListener("click", () => toggleSpiritMode());
+
   el.composerForm.addEventListener("submit", (e) => {
     e.preventDefault();
     const val = el.composerInput.value;
@@ -535,6 +941,7 @@
   });
 
   el.newSessionBtn.addEventListener("click", () => {
+    stopAllVoices();
     state.sessionIds[state.mode] = null;
     el.chatStream.innerHTML = `
       <div class="welcome-tablet">
@@ -548,8 +955,9 @@
   document.querySelectorAll(".ritual-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const targetMode = btn.dataset.mode || "oracle";
+      const isSpoken = btn.dataset.spoken === "true";
       setMode(targetMode);
-      sendMessage(btn.dataset.prompt || "");
+      sendMessage(btn.dataset.prompt || "", isSpoken);
     });
   });
 
@@ -655,6 +1063,7 @@
 
   // Initial load
   setMode("oracle");
+  setupMicrophone();
   refreshStatus();
   loadLore();
   loadPaintings();

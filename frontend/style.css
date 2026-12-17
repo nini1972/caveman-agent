@@ -1112,3 +1112,166 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* VOICES AROUND THE CAMPFIRE */
+.audio-toggle-btn {
+  border-radius: 999px;
+  border: 1px solid var(--border-stone);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  padding: 5px 11px;
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.audio-toggle-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-glow);
+}
+
+.audio-toggle-btn.active {
+  background: rgba(245, 158, 11, 0.18);
+  border-color: rgba(245, 158, 11, 0.5);
+  color: #fde68a;
+}
+
+.tag-voice {
+  background: rgba(245, 158, 11, 0.24);
+  color: #fde68a;
+}
+
+.speaking-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 16px;
+  background: linear-gradient(90deg, rgba(245, 158, 11, 0.16), rgba(56, 189, 248, 0.14));
+  border-bottom: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.wave-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 16px;
+}
+
+.wave-bars span {
+  width: 3px;
+  height: 5px;
+  border-radius: 999px;
+  background: #fbbf24;
+  animation: soundWave 0.9s ease-in-out infinite;
+}
+
+.wave-bars span:nth-child(2) { animation-delay: 0.15s; background: #f59e0b; }
+.wave-bars span:nth-child(3) { animation-delay: 0.3s; background: #38bdf8; }
+.wave-bars span:nth-child(4) { animation-delay: 0.45s; background: #a855f7; }
+.wave-bars span:nth-child(5) { animation-delay: 0.6s; background: #ec4899; }
+
+@keyframes soundWave {
+  0%, 100% { height: 4px; opacity: 0.6; }
+  50% { height: 16px; opacity: 1; }
+}
+
+.speaking-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #fde68a;
+}
+
+.speaking-controls {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
+.chief-bubble {
+  padding: 13px 15px;
+  border-radius: 14px;
+  background: linear-gradient(155deg, rgba(38, 25, 18, 0.94), rgba(24, 18, 15, 0.96));
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  box-shadow: 0 6px 24px rgba(234, 88, 12, 0.12);
+}
+
+.chief-bubble-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fde68a;
+}
+
+.speak-card-btn {
+  margin-left: auto;
+  border: 1px solid var(--border-stone);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-secondary);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  font-family: var(--font-sans);
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.speak-card-btn:hover {
+  border-color: var(--border-glow);
+  color: var(--text-primary);
+}
+
+.is-speaking {
+  box-shadow: 0 0 0 2px rgba(251, 191, 36, 0.65), 0 0 24px rgba(245, 158, 11, 0.25) !important;
+}
+
+.voice-echo-badge {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  padding: 2px 7px;
+  margin-bottom: 5px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, 0.18);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+.mic-btn,
+.spirit-btn {
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--border-stone);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  padding: 0 11px;
+  font-family: var(--font-sans);
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 0.2s ease;
+}
+
+.mic-btn:hover,
+.spirit-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-glow);
+}
+
+.mic-btn.listening {
+  background: rgba(239, 68, 68, 0.24);
+  border-color: #f87171;
+  color: #fecaca;
+  animation: pulseGlow 1.2s infinite;
+}
+
+.spirit-btn.active {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.55);
+  color: #e0f2fe;
+}

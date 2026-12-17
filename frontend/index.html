@@ -51,6 +51,22 @@
       </div>
 
       <div class="status-cluster">
+        <button
+          id="voice-toggle-btn"
+          class="audio-toggle-btn active"
+          type="button"
+          title="Toggle automatic spoken voices around the campfire"
+        >
+          🔊 Voices: ON
+        </button>
+        <button
+          id="fire-audio-btn"
+          class="audio-toggle-btn"
+          type="button"
+          title="Toggle ambient crackling campfire"
+        >
+          🔥 Crackle: OFF
+        </button>
         <div class="stat-pill" title="Carvings on Cave Wall">
           <span class="stat-dot dot-amber"></span>
           <span id="stat-lore">0</span> Lore
@@ -86,6 +102,16 @@
             <h2>Ritual Prompts</h2>
           </div>
           <div class="ritual-list">
+            <button
+              class="ritual-btn"
+              data-mode="oracle"
+              data-spoken="true"
+              data-prompt="Chief Grog! Can you hear my voice in the dark? Look around the fire — there is no body here, only my voice in the air. What do you call this unseen spirit?"
+              type="button"
+            >
+              <span class="ritual-tag tag-voice">VOICE</span>
+              Speak from the dark &mdash; let Chief hear an unseen Spirit Voice
+            </button>
             <button
               class="ritual-btn"
               data-mode="council"
@@ -141,6 +167,17 @@
           </button>
         </div>
 
+        <div id="speaking-bar" class="speaking-bar hidden">
+          <div class="wave-bars" aria-hidden="true">
+            <span></span><span></span><span></span><span></span><span></span>
+          </div>
+          <span id="speaking-label" class="speaking-label">Speaking...</span>
+          <div class="speaking-controls">
+            <button id="skip-voice-btn" class="ghost-btn small" type="button" title="Skip to next speaker">⏭ Skip</button>
+            <button id="stop-voice-btn" class="ghost-btn small" type="button" title="Silence all voices">⏹ Stop</button>
+          </div>
+        </div>
+
         <div id="chat-stream" class="chat-stream">
           <div class="welcome-tablet">
             <div class="welcome-glyphs">🪨 &bull; 🔥 &bull; ⚡ &bull; 🌌</div>
@@ -155,10 +192,26 @@
         </div>
 
         <form id="composer-form" class="composer">
+          <button
+            id="mic-btn"
+            class="mic-btn"
+            type="button"
+            title="Speak into the cave — the Chief will hear a disembodied voice!"
+          >
+            🎙️
+          </button>
+          <button
+            id="spirit-voice-btn"
+            class="spirit-btn"
+            type="button"
+            title="Mark typed message as an unseen disembodied voice echoing through the cave"
+          >
+            👻 Spirit
+          </button>
           <textarea
             id="composer-input"
             rows="2"
-            placeholder="Carve a question into the fire... (Enter to send, Shift+Enter for new line)"
+            placeholder="Carve a question or click 🎙️ to speak into the dark cave... (Enter to send)"
           ></textarea>
           <button id="send-btn" class="send-btn" type="submit">
             <span class="send-label">Ignite</span>

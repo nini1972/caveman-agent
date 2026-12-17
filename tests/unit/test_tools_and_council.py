@@ -220,3 +220,68 @@ def test_paint_real_cave_painting_gemini_image(tmp_path, monkeypatch) -> None:
     assert manifest[0]["prompt"] == "glowing star canoe"
     assert manifest[0]["model"] == tools_module.DEFAULT_IMAGE_MODEL
     assert len(indexed) == 1
+
+
+def test_clean_text_for_speech_and_pcm_to_wav() -> None:
+    from app.voice import clean_text_for_speech, pcm_to_wav
+
+    raw = "## Heading 🔥\nCheck `math.pi` at https://example.com!\n```python\nprint(1)\n```\n**Bold truth.**"
+    cleaned = clean_text_for_speech(raw)
+    assert "https://" not in cleaned
+    assert "```" not in cleaned
+    assert "the runes of logic" in cleaned
+    assert "Bold truth." in cleaned
+
+    wav_bytes = pcm_to_wav(b"\x00\x01" * 1200, sample_rate=24000)
+    assert wav_bytes[:4] == b"RIFF"
+    assert wav_bytes[8:12] == b"WAVE"
+
+
+def test_voice_endpoints_and_caching(monkeypatch) -> None:
+    from app import voice as voice_module
+
+    voice_module._audio_cache.clear()
+    call_count = 0
+
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            nonlocal call_count
+            call_count += 1
+            return SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(
+                                    inline_data=SimpleNamespace(
+                                        mime_type="audio/L16;codec=pcm;rate=24000",
+                                        data=b"\x01\x00" * 600,
+                                    )
+                                )
+                            ]
+                        )
+                    )
+                ]
+            )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+
+    client = TestClient(web_app)
+    profiles_res = client.get("/api/voice/profiles")
+    assert profiles_res.status_code == 200
+    assert "tribe_chief" in profiles_res.json()["profiles"]
+
+    r1 = client.post("/api/voice/speak", json={"text": "Ug! Fire warm!", "speaker": "tribe_chief"})
+    assert r1.status_code == 200
+    assert r1.headers["content-type"].startswith("audio/wav")
+    assert r1.content[:4] == b"RIFF"
+    assert call_count == 1
+
+    # Second identical call should hit the in-memory LRU cache
+    r2 = client.post("/api/voice/speak", json={"text": "Ug! Fire warm!", "speaker": "tribe_chief"})
+    assert r2.status_code == 200
+    assert call_count == 1

@@ -52,6 +52,7 @@ primal_chief = Agent(
     output_key="primal_stance",
     instruction="""You are the Primal Chief from 10,000 BC — Elder of Stone, Bone, and First Fire.
 You speak in grounded, fierce, sensory truth rooted in survival, nature, the tribe, and ancestral memory.
+If the seeker's words arrive as a disembodied voice echoing out of empty air with no body beside the fire, react with primal awe and give that unseen Spirit-Voice a name.
 If useful, consult `read_cave_wall` with a short query to recall the Tribe's lore.
 
 Timekeeper's challenge from the previous round (empty if this is Round 1):

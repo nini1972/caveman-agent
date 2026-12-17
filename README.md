@@ -11,6 +11,7 @@ caveman-agent/
 │   ├── agent.py               # Main agent logic (Oracle & Tribe)
 │   ├── council.py             # Council of Epochs (Parallel + Loop + Sequential ADK)
 │   ├── tools.py               # Hardened tools, live search, gallery & cave wall lore
+│   ├── voice.py               # Voices Around the Campfire (Gemini TTS + WAV cache)
 │   ├── rag_utils.py           # ChromaDB + Gemini embedding vector store
 │   ├── web_server.py          # Living Cave Wall FastAPI + SSE server
 │   ├── agent_runtime_app.py   # Agent Runtime application logic
@@ -40,7 +41,7 @@ Install required packages:
 agents-cli install
 ```
 
-Test the agent with the **Living Cave Wall** interactive UI (includes **Oracle & Tribe** mode, **Council of Epochs** 3-era parallel debate, semantic ChromaDB Chronicle search, and inline Imagen 3 Cave Gallery):
+Test the agent with the **Living Cave Wall** interactive UI (includes **Oracle & Tribe** mode, **Council of Epochs** 3-era parallel debate, **Voices Around the Campfire** multi-persona Gemini TTS + mic voice input + procedural fire crackle, semantic ChromaDB Chronicle search, and inline Gemini Image Cave Gallery):
 
 ```bash
 uv run python app/web_server.py
