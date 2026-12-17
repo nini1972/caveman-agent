@@ -285,3 +285,27 @@ def test_voice_endpoints_and_caching(monkeypatch) -> None:
     r2 = client.post("/api/voice/speak", json={"text": "Ug! Fire warm!", "speaker": "tribe_chief"})
     assert r2.status_code == 200
     assert call_count == 1
+
+
+def test_voice_transcribe_endpoint(monkeypatch) -> None:
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(text="Hello Chief Grog, can you hear me?")
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+
+    client = TestClient(web_app)
+    bad = client.post("/api/voice/transcribe", content=b"tiny", headers={"Content-Type": "audio/webm"})
+    assert bad.status_code == 400
+
+    ok = client.post(
+        "/api/voice/transcribe",
+        content=b"\x00" * 512,
+        headers={"Content-Type": "audio/webm;codecs=opus"},
+    )
+    assert ok.status_code == 200
+    assert ok.json() == {"text": "Hello Chief Grog, can you hear me?"}

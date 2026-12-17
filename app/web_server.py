@@ -33,7 +33,7 @@ if sys.platform == "win32":
     if hasattr(sys.stderr, "buffer") and not isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding="utf-8")
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from google.adk.runners import Runner
@@ -51,7 +51,7 @@ from app.tools import (
     load_cave_wall_entries,
     paint_real_cave_painting,
 )
-from app.voice import DEFAULT_TTS_MODEL, VOICE_PROFILES, synthesize_speech
+from app.voice import DEFAULT_TTS_MODEL, VOICE_PROFILES, synthesize_speech, transcribe_speech
 
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
 os.makedirs(PAINTINGS_DIR, exist_ok=True)
@@ -343,6 +343,24 @@ async def speak_voice(payload: VoiceSpeakRequest) -> Response:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Voice synthesis failed: {exc}")
+
+
+@web_app.post("/api/voice/transcribe")
+async def transcribe_voice(request: Request) -> dict[str, str]:
+    audio_bytes = await request.body()
+    if len(audio_bytes) < 100:
+        raise HTTPException(status_code=400, detail="Recording too short or empty.")
+    if len(audio_bytes) > 15 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Recording exceeds 15 MB limit.")
+
+    mime_type = request.headers.get("content-type", "audio/webm")
+    try:
+        text = await asyncio.to_thread(transcribe_speech, audio_bytes, mime_type)
+        return {"text": text}
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Voice transcription failed: {exc}")
 
 
 @web_app.post("/api/chat/stream")

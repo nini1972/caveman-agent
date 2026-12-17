@@ -38,6 +38,7 @@
     activeStatusBadge: document.getElementById("active-status-badge"),
     chatStream: document.getElementById("chat-stream"),
     composerForm: document.getElementById("composer-form"),
+    chamberToast: document.getElementById("chamber-toast"),
     composerInput: document.getElementById("composer-input"),
     micBtn: document.getElementById("mic-btn"),
     spiritVoiceBtn: document.getElementById("spirit-voice-btn"),
@@ -145,6 +146,19 @@
     setTimeout(() => {
       targetEl.classList.add("hidden");
     }, timeoutMs);
+  }
+
+  let chamberToastTimer = null;
+  function showChamberToast(msg, timeoutMs = 5000) {
+    if (!el.chamberToast) return;
+    clearTimeout(chamberToastTimer);
+    el.chamberToast.textContent = msg;
+    el.chamberToast.classList.remove("hidden");
+    if (timeoutMs > 0) {
+      chamberToastTimer = setTimeout(() => {
+        el.chamberToast.classList.add("hidden");
+      }, timeoutMs);
+    }
   }
 
   // --- VOICE PLAYBACK QUEUE (VOICES AROUND THE CAMPFIRE) ---
@@ -358,63 +372,124 @@
   }
 
   function setupMicrophone() {
-    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-    if (!SpeechRec) {
-      el.micBtn.addEventListener("click", () => {
-        toggleSpiritMode(true);
-        showToast(
-          el.loreFeedback,
-          "Browser speech mic unavailable here — enabled 👻 Spirit Voice mode for typed messages!"
-        );
-      });
-      return;
-    }
+    let mediaRecorder = null;
+    let mediaStream = null;
+    let audioChunks = [];
+    let tickTimer = null;
+    let autoStopTimer = null;
 
-    const rec = new SpeechRec();
-    rec.lang = "en-US";
-    rec.interimResults = true;
-    rec.continuous = false;
-
-    rec.onstart = () => {
-      state.listening = true;
-      el.micBtn.classList.add("listening");
-      el.micBtn.textContent = "🔴";
-    };
-
-    rec.onresult = (event) => {
-      let transcript = "";
-      let isFinal = false;
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        transcript += event.results[i][0].transcript;
-        if (event.results[i].isFinal) isFinal = true;
-      }
-      el.composerInput.value = transcript;
-      if (isFinal && transcript.trim() && !state.streaming) {
-        el.composerInput.value = "";
-        sendMessage(transcript.trim(), true);
-      }
-    };
-
-    rec.onerror = () => {
+    const resetMicUi = () => {
+      clearInterval(tickTimer);
+      clearTimeout(autoStopTimer);
       state.listening = false;
       el.micBtn.classList.remove("listening");
       el.micBtn.textContent = "🎙️";
     };
 
-    rec.onend = () => {
-      state.listening = false;
-      el.micBtn.classList.remove("listening");
-      el.micBtn.textContent = "🎙️";
+    const stopRecording = () => {
+      if (mediaRecorder && mediaRecorder.state !== "inactive") {
+        mediaRecorder.stop();
+      }
+      if (mediaStream) {
+        mediaStream.getTracks().forEach((track) => track.stop());
+        mediaStream = null;
+      }
+      resetMicUi();
     };
 
-    state.recognition = rec;
-    el.micBtn.addEventListener("click", () => {
+    el.micBtn.addEventListener("click", async () => {
+      if (state.streaming) return;
+
       if (state.listening) {
-        rec.stop();
-      } else {
-        stopAllVoices();
-        rec.start();
+        stopRecording();
+        return;
       }
+
+      if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        toggleSpiritMode(true);
+        showChamberToast(
+          "Mic unavailable in this browser view — open http://127.0.0.1:8000 in Chrome/Edge, or use 👻 Spirit + type!",
+          7000
+        );
+        return;
+      }
+
+      stopAllVoices();
+      try {
+        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      } catch (err) {
+        toggleSpiritMode(true);
+        showChamberToast(
+          `Mic blocked or unavailable here (${err.name || "Error"}) — open http://127.0.0.1:8000 in Chrome/Edge, or use 👻 Spirit + type!`,
+          8000
+        );
+        return;
+      }
+
+      const preferredTypes = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/mp4",
+      ];
+      const chosenMime = preferredTypes.find((t) => MediaRecorder.isTypeSupported(t));
+      audioChunks = [];
+      mediaRecorder = chosenMime
+        ? new MediaRecorder(mediaStream, { mimeType: chosenMime })
+        : new MediaRecorder(mediaStream);
+
+      mediaRecorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunks.push(ev.data);
+        }
+      };
+
+      mediaRecorder.onstop = async () => {
+        const mimeType = mediaRecorder.mimeType || chosenMime || "audio/webm";
+        const blob = new Blob(audioChunks, { type: mimeType });
+        if (blob.size < 120) {
+          showChamberToast("The wind carried only silence — hold/speak a moment longer.", 4500);
+          return;
+        }
+
+        showChamberToast("✨ Channeling your Spirit Voice to the Cave...", 0);
+        try {
+          const res = await fetch("/api/voice/transcribe", {
+            method: "POST",
+            headers: { "Content-Type": mimeType },
+            body: blob,
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            throw new Error(data.detail || `HTTP ${res.status}`);
+          }
+          const transcript = (data.text || "").trim();
+          if (!transcript) {
+            showChamberToast("The wind carried only silence — try speaking closer to the mic.", 5000);
+            return;
+          }
+          el.chamberToast.classList.add("hidden");
+          sendMessage(transcript, true);
+        } catch (err) {
+          showChamberToast(`Spirit Voice failed to cross the mist: ${err.message}`, 6500);
+        }
+      };
+
+      state.listening = true;
+      let seconds = 0;
+      el.micBtn.classList.add("listening");
+      el.micBtn.textContent = "🔴 0s";
+      showChamberToast("🔴 Listening... speak to the fire, then click 🔴 to send!", 0);
+
+      tickTimer = setInterval(() => {
+        seconds += 1;
+        el.micBtn.textContent = `🔴 ${seconds}s`;
+      }, 1000);
+      autoStopTimer = setTimeout(() => {
+        if (state.listening) stopRecording();
+      }, 30000);
+
+      mediaRecorder.start(250);
     });
   }
 

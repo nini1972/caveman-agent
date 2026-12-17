@@ -33,6 +33,7 @@ os.environ.setdefault("GOOGLE_CLOUD_LOCATION", "global")
 os.environ.setdefault("GOOGLE_GENAI_USE_VERTEXAI", "True")
 
 DEFAULT_TTS_MODEL = os.environ.get("CAVEMAN_TTS_MODEL", "gemini-2.5-flash-tts")
+DEFAULT_STT_MODEL = os.environ.get("CAVEMAN_STT_MODEL", "gemini-3-flash-preview")
 
 VOICE_PROFILES: dict[str, dict[str, str]] = {
     "tribe_chief": {
@@ -240,3 +241,31 @@ def synthesize_speech(text: str, speaker: str = "oracle") -> tuple[bytes, str]:
             _audio_cache.popitem(last=False)
 
     return result
+
+
+def transcribe_speech(audio_bytes: bytes, mime_type: str = "audio/webm") -> str:
+    """Transcribes spoken audio bytes into text using Gemini multimodal understanding."""
+    if not audio_bytes:
+        raise ValueError("Empty audio recording.")
+
+    clean_mime = (mime_type or "audio/webm").split(";")[0].strip().lower()
+    if not clean_mime or clean_mime == "application/octet-stream":
+        clean_mime = "audio/webm"
+
+    client = genai.Client(
+        http_options=types.HttpOptions(
+            retry_options=types.HttpRetryOptions(attempts=3)
+        )
+    )
+    response = client.models.generate_content(
+        model=DEFAULT_STT_MODEL,
+        contents=[
+            types.Part.from_bytes(data=audio_bytes, mime_type=clean_mime),
+            (
+                "Transcribe the spoken words in this audio accurately in whatever language is spoken. "
+                "Output ONLY the transcribed text with no commentary or quotes. "
+                "If there is only silence or no intelligible speech, output an empty string."
+            ),
+        ],
+    )
+    return (getattr(response, "text", None) or "").strip()
