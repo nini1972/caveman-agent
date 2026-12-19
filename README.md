@@ -12,6 +12,7 @@ caveman-agent/
 │   ├── council.py             # Council of Epochs (Parallel + Loop + Sequential ADK)
 │   ├── tools.py               # Hardened tools, live search, gallery & cave wall lore
 │   ├── multimodal.py          # Multimodal relic ingestion & Vision painting indexer
+│   ├── dreams.py              # Autonomous Campfire Dreams & Mythic Era chapters
 │   ├── voice.py               # Voices Around the Campfire (Gemini TTS + WAV cache)
 │   ├── rag_utils.py           # ChromaDB + Gemini embedding vector store
 │   ├── web_server.py          # Living Cave Wall FastAPI + SSE server

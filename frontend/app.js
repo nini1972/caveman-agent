@@ -68,10 +68,16 @@
     vaultUploadBtn: document.getElementById("vault-upload-btn"),
     relicFeedback: document.getElementById("relic-feedback"),
     relicsGrid: document.getElementById("relics-grid"),
+    dreamCycleBtn: document.getElementById("dream-cycle-btn"),
+    runDreamBtn: document.getElementById("run-dream-btn"),
+    dreamFeedback: document.getElementById("dream-feedback"),
+    dreamsList: document.getElementById("dreams-list"),
+    prophecyBanner: document.getElementById("prophecy-banner"),
     lightbox: document.getElementById("lightbox"),
     lightboxImg: document.getElementById("lightbox-img"),
     lightboxPrompt: document.getElementById("lightbox-prompt"),
     lightboxTime: document.getElementById("lightbox-time"),
+    lightboxAskBtn: document.getElementById("lightbox-ask-btn"),
     lightboxClose: document.getElementById("lightbox-close"),
     mobileWallToggle: document.getElementById("mobile-wall-toggle"),
     wallPanel: document.getElementById("wall-panel"),
@@ -726,16 +732,25 @@
     }
   }
 
-  function openLightbox(url, prompt, time) {
+  let lightboxRelic = null;
+  function openLightbox(url, prompt, time, relicObj = null) {
+    lightboxRelic = relicObj;
     el.lightboxImg.src = url;
     el.lightboxPrompt.textContent = prompt || "Cave Painting";
     el.lightboxTime.textContent = formatTimestamp(time);
+    if (el.lightboxAskBtn) {
+      el.lightboxAskBtn.classList.toggle("hidden", !relicObj);
+    }
     el.lightbox.classList.remove("hidden");
   }
 
   function closeLightbox() {
+    lightboxRelic = null;
     el.lightbox.classList.add("hidden");
     el.lightboxImg.src = "";
+    if (el.lightboxAskBtn) {
+      el.lightboxAskBtn.classList.add("hidden");
+    }
   }
 
   function setAttachedRelic(relic) {
@@ -797,7 +812,9 @@
 
     el.relicsGrid.querySelectorAll(".relic-card-thumb").forEach((img) => {
       img.addEventListener("click", () => {
-        openLightbox(img.dataset.url, img.dataset.title, img.dataset.time);
+        const card = img.closest(".relic-card");
+        const found = card ? relics.find((x) => x.id === card.dataset.relicId) : null;
+        openLightbox(img.dataset.url, img.dataset.title, img.dataset.time, found || null);
       });
     });
 
@@ -1291,15 +1308,157 @@
     });
   });
 
-  document.querySelectorAll(".wall-tab").forEach((tabBtn) => {
-    tabBtn.addEventListener("click", () => {
-      const target = tabBtn.dataset.tab;
-      document.querySelectorAll(".wall-tab").forEach((b) => b.classList.toggle("active", b === tabBtn));
-      document.getElementById("tab-chronicle").classList.toggle("active", target === "chronicle");
-      document.getElementById("tab-gallery").classList.toggle("active", target === "gallery");
-      document.getElementById("tab-relics").classList.toggle("active", target === "relics");
+  function switchWallTab(target) {
+    document.querySelectorAll(".wall-tab").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === target);
     });
+    document.getElementById("tab-chronicle").classList.toggle("active", target === "chronicle");
+    document.getElementById("tab-gallery").classList.toggle("active", target === "gallery");
+    document.getElementById("tab-relics").classList.toggle("active", target === "relics");
+    const dreamsTab = document.getElementById("tab-dreams");
+    if (dreamsTab) dreamsTab.classList.toggle("active", target === "dreams");
+  }
+
+  function renderProphecyBanner(dream) {
+    if (!el.prophecyBanner) return;
+    if (!dream) {
+      el.prophecyBanner.classList.add("hidden");
+      el.prophecyBanner.innerHTML = "";
+      return;
+    }
+    const thumb = dream.painting_url
+      ? `<img class="prophecy-banner-thumb" src="${escapeHtml(dream.painting_url)}" alt="${escapeHtml(dream.era_title)}" />`
+      : `<span style="font-size:1.4rem;">🌙</span>`;
+    el.prophecyBanner.innerHTML = `
+      ${thumb}
+      <div class="prophecy-banner-body">
+        <div class="prophecy-banner-title">🌙 While you slept, the Tribe forged Era ${escapeHtml(dream.roman)}: ${escapeHtml(dream.era_title)}</div>
+        <div class="prophecy-banner-quote">"${escapeHtml(dream.prophecy)}"</div>
+      </div>
+      <button id="open-dream-tab-btn" class="action-pill accent" type="button" style="flex:0 0 auto;">Read</button>
+      <button id="dismiss-dream-btn" class="ghost-btn small" type="button" title="Mark prophecy seen">✓</button>
+    `;
+    el.prophecyBanner.classList.remove("hidden");
+
+    const img = el.prophecyBanner.querySelector(".prophecy-banner-thumb");
+    if (img) {
+      img.addEventListener("click", () => {
+        openLightbox(dream.painting_url, `Era ${dream.roman}: ${dream.era_title} — ${dream.prophecy}`, dream.created_at);
+      });
+    }
+    const openBtn = document.getElementById("open-dream-tab-btn");
+    if (openBtn) {
+      openBtn.addEventListener("click", () => switchWallTab("dreams"));
+    }
+    const dismissBtn = document.getElementById("dismiss-dream-btn");
+    if (dismissBtn) {
+      dismissBtn.addEventListener("click", async () => {
+        await fetch("/api/dreams/mark-seen", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ dream_id: dream.id }),
+        }).catch(() => {});
+        renderProphecyBanner(null);
+        loadDreams();
+      });
+    }
+  }
+
+  function renderDreams(dreams) {
+    if (!el.dreamsList) return;
+    if (!dreams || !dreams.length) {
+      el.dreamsList.innerHTML = `<div class="lore-card">The Tribe has not dreamed yet. Click <strong>🌙 Enter Dream Cycle</strong> to weave Era I and paint a prophecy!</div>`;
+      return;
+    }
+
+    el.dreamsList.innerHTML = dreams
+      .map((d) => {
+        const imgHtml = d.painting_url
+          ? `<img class="dream-card-img" src="${escapeHtml(d.painting_url)}" alt="${escapeHtml(d.era_title)}" data-url="${escapeHtml(d.painting_url)}" data-title="${escapeHtml('Era ' + d.roman + ': ' + d.era_title)}" data-time="${escapeHtml(d.created_at)}" loading="lazy" />`
+          : "";
+        const symbols = (d.key_symbols || [])
+          .map((s) => `<span class="symbol-pill">${escapeHtml(s)}</span>`)
+          .join("");
+        const v = d.voices || {};
+        return `
+          <div class="dream-card ${d.seen ? "" : "unseen"}">
+            ${imgHtml}
+            <div class="dream-card-body">
+              <div class="dream-era-label">
+                <span>Era ${escapeHtml(d.roman)} &bull; ${escapeHtml(d.timeframe || "")}</span>
+                <span>${d.seen ? "" : "✨ NEW"}</span>
+              </div>
+              <div class="dream-title">${escapeHtml(d.era_title)}</div>
+              <div class="dream-summary">${escapeHtml(d.epoch_summary)}</div>
+              <div class="dream-symbols">${symbols}</div>
+              <div class="dream-prophecy">"${escapeHtml(d.prophecy)}"</div>
+              <details class="dream-voices">
+                <summary>Whispered Dream Debate (3 voices)</summary>
+                <div class="dream-voice-item"><strong>🦴 Primal Chief:</strong> ${escapeHtml(v.primal_chief || "")}</div>
+                <div class="dream-voice-item"><strong>⚡ Neon Tinkerer:</strong> ${escapeHtml(v.neon_tinkerer || "")}</div>
+                <div class="dream-voice-item"><strong>🌌 Cosmic Oracle:</strong> ${escapeHtml(v.cosmic_oracle || "")}</div>
+              </details>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    el.dreamsList.querySelectorAll(".dream-card-img").forEach((img) => {
+      img.addEventListener("click", () => {
+        openLightbox(img.dataset.url, img.dataset.title, img.dataset.time);
+      });
+    });
+  }
+
+  async function loadDreams() {
+    try {
+      const res = await fetch("/api/dreams");
+      const data = await res.json();
+      renderDreams(data.dreams || []);
+      renderProphecyBanner(data.latest_unseen || null);
+    } catch (err) {
+      console.error("Failed to load dreams:", err);
+    }
+  }
+
+  async function triggerDreamCycle() {
+    if (el.dreamCycleBtn) el.dreamCycleBtn.disabled = true;
+    if (el.runDreamBtn) el.runDreamBtn.disabled = true;
+    switchWallTab("dreams");
+    showToast(el.dreamFeedback, "🌙 The Tribe gathers around the quiet fire to dream & paint a prophecy...", 25000);
+    showChamberToast("🌙 Dream Cycle active — 3 voices debating old carvings & painting a prophecy...", 25000);
+    try {
+      const res = await fetch("/api/dreams/run", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paint: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+      const d = data.dream;
+      showToast(el.dreamFeedback, `✨ Forged Era ${d.roman}: ${d.era_title}!`, 7000);
+      showChamberToast(`🌙 Era ${d.roman} prophecy forged: "${d.prophecy}"`, 9000);
+      await Promise.all([refreshStatus(), loadLore(el.loreSearchInput.value.trim()), loadPaintings(), loadDreams()]);
+    } catch (err) {
+      showToast(el.dreamFeedback, `Dream Cycle interrupted: ${err.message}`);
+      showChamberToast(`Dream Cycle interrupted: ${err.message}`, 6000);
+    } finally {
+      if (el.dreamCycleBtn) el.dreamCycleBtn.disabled = false;
+      if (el.runDreamBtn) el.runDreamBtn.disabled = false;
+    }
+  }
+
+  document.querySelectorAll(".wall-tab").forEach((tabBtn) => {
+    tabBtn.addEventListener("click", () => switchWallTab(tabBtn.dataset.tab));
   });
+
+  if (el.dreamCycleBtn) {
+    el.dreamCycleBtn.addEventListener("click", triggerDreamCycle);
+  }
+  if (el.runDreamBtn) {
+    el.runDreamBtn.addEventListener("click", triggerDreamCycle);
+  }
 
   if (el.attachBtn && el.relicFileInput) {
     el.attachBtn.addEventListener("click", () => el.relicFileInput.click());
@@ -1447,6 +1606,20 @@
     }
   });
 
+  if (el.lightboxAskBtn) {
+    el.lightboxAskBtn.addEventListener("click", () => {
+      if (lightboxRelic) {
+        setAttachedRelic(lightboxRelic);
+        closeLightbox();
+        el.composerInput.focus();
+        showChamberToast(
+          `📎 Attached '${lightboxRelic.title}' — ask the Oracle or Council anything about it!`,
+          4500
+        );
+      }
+    });
+  }
+
   el.lightboxClose.addEventListener("click", closeLightbox);
   el.lightbox.querySelector(".lightbox-backdrop").addEventListener("click", closeLightbox);
   document.addEventListener("keydown", (e) => {
@@ -1466,4 +1639,5 @@
   loadLore();
   loadPaintings();
   loadRelics();
+  loadDreams();
 })();

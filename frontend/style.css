@@ -1040,6 +1040,10 @@ body {
 
 .lightbox-meta {
   padding: 12px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .lightbox-prompt {
@@ -1366,6 +1370,7 @@ body {
 }
 
 .relic-card {
+  flex-shrink: 0;
   border-radius: 12px;
   overflow: hidden;
   background: var(--bg-card);
@@ -1375,8 +1380,9 @@ body {
 }
 
 .relic-card-thumb {
+  flex-shrink: 0;
   width: 100%;
-  max-height: 140px;
+  height: 140px;
   object-fit: cover;
   cursor: pointer;
   background: #0d0b0a;
@@ -1422,4 +1428,168 @@ body {
   display: flex;
   gap: 6px;
   margin-top: 4px;
+}
+
+/* CAMPFIRE DREAMS & MYTHIC ERAS */
+.wall-tabs.four-tabs {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.wall-tabs.four-tabs .wall-tab {
+  padding: 10px 6px;
+  font-size: 0.74rem;
+}
+
+.dream-trigger-btn {
+  margin-left: auto;
+  border-color: rgba(168, 85, 247, 0.45);
+  color: #e9d5ff;
+}
+
+.dream-trigger-btn + .ghost-btn {
+  margin-left: 6px;
+}
+
+.prophecy-banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: linear-gradient(90deg, rgba(168, 85, 247, 0.2), rgba(245, 158, 11, 0.16));
+  border-bottom: 1px solid rgba(168, 85, 247, 0.45);
+}
+
+.prophecy-banner-thumb {
+  width: 64px;
+  height: 40px;
+  border-radius: 7px;
+  object-fit: cover;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.prophecy-banner-body {
+  min-width: 0;
+  flex: 1;
+}
+
+.prophecy-banner-title {
+  font-family: var(--font-display);
+  font-size: 0.78rem;
+  color: #e9d5ff;
+  font-weight: 700;
+}
+
+.prophecy-banner-quote {
+  font-size: 0.74rem;
+  color: #fde68a;
+  font-style: italic;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.dreams-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.dream-card {
+  flex-shrink: 0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(32, 22, 42, 0.92), rgba(20, 16, 15, 0.96));
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  display: flex;
+  flex-direction: column;
+}
+
+.dream-card.unseen {
+  border-color: rgba(251, 191, 36, 0.65);
+  box-shadow: 0 0 18px rgba(168, 85, 247, 0.22);
+}
+
+.dream-card-img {
+  flex-shrink: 0;
+  width: 100%;
+  height: 135px;
+  object-fit: cover;
+  cursor: pointer;
+}
+
+.dream-card-body {
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dream-era-label {
+  font-family: var(--font-mono);
+  font-size: 0.65rem;
+  color: #d8b4fe;
+  text-transform: uppercase;
+  display: flex;
+  justify-content: space-between;
+}
+
+.dream-title {
+  font-family: var(--font-display);
+  font-size: 0.86rem;
+  color: #fde68a;
+  font-weight: 700;
+}
+
+.dream-summary {
+  font-size: 0.74rem;
+  line-height: 1.48;
+  color: var(--text-secondary);
+}
+
+.dream-symbols {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.symbol-pill {
+  font-family: var(--font-mono);
+  font-size: 0.62rem;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(168, 85, 247, 0.16);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  color: #e9d5ff;
+}
+
+.dream-prophecy {
+  font-size: 0.74rem;
+  font-style: italic;
+  color: #fef3c7;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1);
+  border-left: 2px solid var(--amber);
+}
+
+.dream-voices summary {
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  color: #bae6fd;
+  padding: 2px 0;
+}
+
+.dream-voice-item {
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--text-secondary);
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid var(--border-stone);
 }

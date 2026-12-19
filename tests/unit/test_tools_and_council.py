@@ -413,3 +413,65 @@ def test_index_existing_paintings(tmp_path, monkeypatch) -> None:
     assert second["indexed_count"] == 0
     assert second["skipped_count"] == 1
     assert len(indexed) == 1
+
+
+def test_dream_cycle_and_mark_seen(tmp_path, monkeypatch) -> None:
+    from app import dreams as dreams_module
+
+    eras_file = tmp_path / "mythic_eras.json"
+    wall_file = tmp_path / "cave_wall.json"
+    wall_file.write_text(
+        json.dumps([
+            {"timestamp": "2026-12-19T22:00:00", "fact": "Finite machines meet infinite Phi.", "type": "lore"},
+            {"timestamp": "2026-12-19T22:47:56", "fact": "Sacred matka purified by sun and fire.", "type": "lore"},
+        ]),
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(dreams_module, "MYTHIC_ERAS_FILE", str(eras_file))
+    monkeypatch.setattr(dreams_module, "CAVE_WALL_FILE", str(wall_file))
+    monkeypatch.setattr(dreams_module, "load_cave_wall_entries", lambda: json.loads(wall_file.read_text(encoding="utf-8")))
+    monkeypatch.setattr(dreams_module, "list_relics", lambda: [])
+    monkeypatch.setattr(dreams_module, "list_cave_paintings", lambda: [])
+    monkeypatch.setattr(dreams_module, "search_vector_store", lambda _q, k=6: [])
+
+    indexed = []
+    monkeypatch.setattr(dreams_module, "add_to_vector_store", lambda text, meta=None: indexed.append((text, meta)))
+    monkeypatch.setattr(
+        dreams_module,
+        "paint_real_cave_painting",
+        lambda _p: "Painted! View at /paintings/painting_20261220_003500.png",
+    )
+
+    class FakeModels:
+        def generate_content(self, contents, config=None, **_kwargs):
+            if config is not None:
+                return SimpleNamespace(
+                    text=json.dumps({
+                        "era_title": "The Song of the Finite Stone",
+                        "epoch_summary": "The Tribe dreamed of Phi spirals and sacred earthen vessels.",
+                        "key_symbols": ["Phi Spiral", "Sacred Matka", "First Fire"],
+                        "prophecy": "When the finite stone listens, the infinite answers.",
+                        "painting_prompt": "Sacred clay vessel beside a glowing Phi spiral on cave stone.",
+                    })
+                )
+            return SimpleNamespace(text="A fierce dream echo around the quiet fire.")
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+
+    dream = dreams_module.run_dream_cycle(paint=True)
+    assert dream["chapter_number"] == 1
+    assert dream["roman"] == "I"
+    assert dream["era_title"] == "The Song of the Finite Stone"
+    assert dream["painting_url"] == "/paintings/painting_20261220_003500.png"
+    assert dream["seen"] is False
+    assert len(indexed) == 1
+
+    saved = dreams_module.list_dreams()
+    assert len(saved) == 1
+    assert dreams_module.mark_dreams_seen(dream["id"]) == 1
+    assert dreams_module.list_dreams()[0]["seen"] is True

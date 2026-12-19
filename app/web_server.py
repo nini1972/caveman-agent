@@ -44,6 +44,7 @@ from pydantic import BaseModel, Field
 
 from app.agent import oracle, summarize_ancient_lore
 from app.council import council_of_epochs
+from app.dreams import list_dreams, mark_dreams_seen, run_dream_cycle
 from app.multimodal import (
     RELICS_DIR,
     get_relic_with_bytes,
@@ -195,6 +196,14 @@ class VoiceSpeakRequest(BaseModel):
     speaker: str = Field(default="oracle", max_length=60)
 
 
+class DreamRunRequest(BaseModel):
+    paint: bool = True
+
+
+class DreamSeenRequest(BaseModel):
+    dream_id: Optional[str] = None
+
+
 def _extract_painting_url(text: str) -> Optional[str]:
     if not text:
         return None
@@ -238,6 +247,8 @@ async def get_status() -> dict[str, Any]:
     except Exception:
         vector_count = 0
 
+    dreams = list_dreams()
+    unseen_dreams = sum(1 for d in dreams if not d.get("seen"))
     return {
         "status": "awake",
         "modes": ["oracle", "council"],
@@ -245,6 +256,8 @@ async def get_status() -> dict[str, Any]:
         "vector_count": vector_count,
         "painting_count": len(paintings),
         "relic_count": len(list_relics()),
+        "dream_count": len(dreams),
+        "unseen_dreams": unseen_dreams,
         "voice_enabled": True,
         "tts_model": DEFAULT_TTS_MODEL,
         "agents": AGENT_ROSTER,
@@ -373,6 +386,43 @@ async def upload_relic(request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=400, detail=str(ve))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Relic ingestion failed: {exc}")
+
+
+@web_app.get("/api/dreams")
+async def get_dreams() -> dict[str, Any]:
+    dreams = list_dreams()
+    unseen = [d for d in dreams if not d.get("seen")]
+    return {
+        "dreams": dreams,
+        "unseen_count": len(unseen),
+        "latest_unseen": unseen[0] if unseen else None,
+    }
+
+
+@web_app.post("/api/dreams/run")
+async def trigger_dream_cycle(payload: DreamRunRequest = DreamRunRequest()) -> dict[str, Any]:
+    try:
+        dream = await asyncio.to_thread(run_dream_cycle, payload.paint)
+        dreams = list_dreams()
+        unseen_count = sum(1 for d in dreams if not d.get("seen"))
+        return {
+            "dream": dream,
+            "dream_count": len(dreams),
+            "unseen_count": unseen_count,
+            "lore_count": len(load_cave_wall_entries()),
+            "vector_count": get_vector_store_count(),
+            "painting_count": len(list_cave_paintings()),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"Dream Cycle failed: {exc}")
+
+
+@web_app.post("/api/dreams/mark-seen")
+async def mark_seen_endpoint(payload: DreamSeenRequest = DreamSeenRequest()) -> dict[str, Any]:
+    updated = mark_dreams_seen(payload.dream_id)
+    dreams = list_dreams()
+    unseen_count = sum(1 for d in dreams if not d.get("seen"))
+    return {"updated": updated, "unseen_count": unseen_count}
 
 
 @web_app.get("/api/voice/profiles")
