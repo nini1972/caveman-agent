@@ -16,6 +16,7 @@ dependencies = [
     "duckduckgo-search>=8.1.1",
     "chromadb>=0.5.0",
     "packages>=0.1.0",
+    "matplotlib>=3.11.2",
 ]
 requires-python = ">=3.11,<3.14"
 

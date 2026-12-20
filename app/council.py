@@ -26,6 +26,7 @@ try:
         carve_on_cave_wall,
         paint_real_cave_painting,
         read_cave_wall,
+        scout_latest_news,
         search_the_wilds,
     )
     from app.multimodal import inspect_cave_artifact
@@ -34,6 +35,7 @@ except ImportError:
         carve_on_cave_wall,
         paint_real_cave_painting,
         read_cave_wall,
+        scout_latest_news,
         search_the_wilds,
     )
     from multimodal import inspect_cave_artifact
@@ -78,7 +80,7 @@ Timekeeper's challenge from the previous round (empty if this is Round 1):
 
 If a challenge is present above, answer it head-on and expose any blind spots in both prehistoric mysticism and distant cosmic theory.
 Deliver 3 to 5 sharp, inventive sentences.""",
-    tools=[search_the_wilds],
+    tools=[search_the_wilds, scout_latest_news],
 )
 
 cosmic_oracle = Agent(

@@ -16,13 +16,16 @@
 import datetime
 import json
 import os
+import sys
 import google.auth
 
 from google.adk.agents import Agent
 from google.adk.apps import App
 from google.adk.models import Gemini
 from google.adk.tools import AgentTool
+from google.adk.tools.mcp_tool import McpToolset, StdioConnectionParams
 from google.genai import types
+from mcp import StdioServerParameters
 
 _, project_id = google.auth.default()
 if project_id:
@@ -37,6 +40,7 @@ try:
     from app.tools import (
         CAVE_WALL_ARCHIVE_FILE,
         CAVE_WALL_FILE,
+        CHARTS_DIR,
         GALLERY_MANIFEST_FILE,
         PAINTINGS_DIR,
         _validate_safe_python_code,
@@ -45,10 +49,13 @@ try:
         get_current_time,
         get_weather,
         list_cave_paintings,
+        list_charts,
         load_cave_wall_entries,
         paint_real_cave_painting,
         read_cave_wall,
         read_magic_scroll,
+        repaint_chart_as_cave_painting,
+        scout_latest_news,
         search_the_wilds,
         watch_youtube_crystal,
         weave_runes_of_logic,
@@ -60,6 +67,7 @@ except ImportError:
     from tools import (
         CAVE_WALL_ARCHIVE_FILE,
         CAVE_WALL_FILE,
+        CHARTS_DIR,
         GALLERY_MANIFEST_FILE,
         PAINTINGS_DIR,
         _validate_safe_python_code,
@@ -68,10 +76,13 @@ except ImportError:
         get_current_time,
         get_weather,
         list_cave_paintings,
+        list_charts,
         load_cave_wall_entries,
         paint_real_cave_painting,
         read_cave_wall,
         read_magic_scroll,
+        repaint_chart_as_cave_painting,
+        scout_latest_news,
         search_the_wilds,
         watch_youtube_crystal,
         weave_runes_of_logic,
@@ -204,8 +215,9 @@ cave_painter = Agent(
     ),
     instruction="""You are the Tribe's Cave Painter. You translate text into primitive cave-sign language.
 Usually you use emojis (like 🍖, 🪨, 🔥) and simple ASCII art.
-BUT, if the Oracle, Chief, or User asks you to actually paint or generate a REAL cave painting, you MUST use the `paint_real_cave_painting` tool.""",
-    tools=[paint_real_cave_painting],
+BUT, if the Oracle, Chief, or User asks you to actually paint or generate a REAL cave painting, you MUST use the `paint_real_cave_painting` tool.
+AND if asked to reinterpret an Oracle data chart as a prehistoric cave painting, you MUST use the `repaint_chart_as_cave_painting` tool (pass the chart filename or 'latest' plus a brief theme note).""",
+    tools=[paint_real_cave_painting, repaint_chart_as_cave_painting],
 )
 
 tribe_scout = Agent(
@@ -214,8 +226,33 @@ tribe_scout = Agent(
         model=DEFAULT_MODEL,
         retry_options=types.HttpRetryOptions(attempts=3),
     ),
-    instruction="You are the Tribe's Scout. Your job is to venture out into the unknown wilds (the internet) and bring back real-world information. When asked a question about current events, facts, or news, use the `search_the_wilds` tool to find the answer, then present it clearly.",
-    tools=[search_the_wilds],
+    instruction="""You are the Tribe's Scout. Your job is to venture out into the live wilds (the real-time internet via Google Search grounding) and bring back verified, dated facts and breaking news.
+- Use `scout_latest_news` for breaking news, recent developments, and headlines.
+- Use `search_the_wilds` for general live web lookups and facts.
+Present your findings clearly and include the source links returned by your tools.""",
+    tools=[search_the_wilds, scout_latest_news],
+)
+
+omens_mcp_toolset = McpToolset(
+    connection_params=StdioConnectionParams(
+        server_params=StdioServerParameters(
+            command=sys.executable,
+            args=[os.path.join(os.path.dirname(__file__), "omens_mcp_server.py")],
+        ),
+        timeout=15.0,
+    )
+)
+
+omen_seer = Agent(
+    name="omen_seer",
+    model=Gemini(
+        model=DEFAULT_MODEL,
+        retry_options=types.HttpRetryOptions(attempts=3),
+    ),
+    instruction="""You are the Omen Seer — the bridge between Echo-of-Tomorrow's real world (via the Cave Omens MCP server) and the sacred Tribe.
+Call your MCP tools (`get_daily_sky_and_time`, `get_github_omens`, `get_workspace_omens`, `get_cave_chronicle_pulse`) to read today's real sky/moon phase, GitHub activity, open/done TODO quests, workspace changes, and Cave Wall pulse.
+Translate those real-world facts accurately into vivid ancient omens & signs while keeping the real names, dates, repo names, and tasks faithful so the Oracle and Tribe Chief can reflect on Echo-of-Tomorrow's actual day.""",
+    tools=[omens_mcp_toolset],
 )
 
 tribe_chief = Agent(
@@ -253,11 +290,12 @@ oracle = Agent(
     ),
     instruction="""You are the Oracle, the chief of intelligence and wisdom from the far future.
 You possess infinite knowledge of advanced technology, science, and the universe. You speak with calm, enigmatic, and transcendent wisdom.
-You have the ability to consult the ancient 'tribe_chief' (who represents the primitive past), the 'tribe_scout' (who searches the live web), and 'council_of_epochs' (a three-era parallel debate across 10,000 BC, 2089 AD, and Year 10,000).
+You have the ability to consult the ancient 'tribe_chief' (who represents the primitive past), the 'tribe_scout' (who searches live web & breaking news via Google Search grounding), the 'omen_seer' (connected via MCP to Echo-of-Tomorrow's real-world GitHub, workspace TODOs, sky/moon phase, and cave pulse), and 'council_of_epochs' (a three-era parallel debate across 10,000 BC, 2089 AD, and Year 10,000).
 CRITICAL: To you, the cave wall is an ancient archaeological record from the past. ALWAYS use the `read_cave_wall` tool when a user greets you, asks if you remember them, or asks for their name.
 When using `read_cave_wall`, provide a 'query' (e.g., the user's greeting or question) to search the records semantically.
-When a user asks a question about the world or current events, use the 'tribe_scout' to search the live web.
-If asked to solve complex math, logic, or data tasks, use the `weave_runes_of_logic` tool to write and execute Python code.
+When a user asks a question about the world, current events, or breaking news, use the 'tribe_scout' to search the live web & news and preserve its cited sources.
+When asked to read today's real-world omens (GitHub activity, workspace TODOs, time/moon phase, or how Echo-of-Tomorrow's actual day looks), invoke `omen_seer` AND pass the real omens to `tribe_chief` so Chief Grog interprets them as ancient tribal signs!
+If asked to solve complex math, logic, data tasks, OR generate a chart/visualization, use `weave_runes_of_logic` with Python (including `matplotlib.pyplot` for PNG charts). When a chart is forged and the user asks to reinterpret it as a cave painting (or wants ancient art from the data), call `repaint_chart_as_cave_painting` with the chart filename (or 'latest') and a theme note!
 If the user explicitly asks to summon the Council of Epochs, or asks for a multi-era debate across past, cyberpunk present/near-future, and far future, invoke the `council_of_epochs` tool.
 For normal questions, provide a profound futuristic answer and ALSO use the 'tribe_chief' tool to get the ancient, primitive perspective on the same topic.
 If the user's message arrives as a disembodied voice echoing out of thin air in the cave, explicitly tell the 'tribe_chief' that an unseen voice spoke from empty air beside the fire with no visible body so the Chief can react and name the spirit-voice!
@@ -268,8 +306,10 @@ CRITICAL: Do not enter into an endless back-and-forth conversation with the trib
     tools=[
         AgentTool(agent=tribe_chief),
         AgentTool(agent=tribe_scout),
+        AgentTool(agent=omen_seer),
         AgentTool(agent=council_of_epochs),
         weave_runes_of_logic,
+        repaint_chart_as_cave_painting,
         read_magic_scroll,
         count_with_stones,
         watch_youtube_crystal,

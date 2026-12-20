@@ -475,3 +475,107 @@ def test_dream_cycle_and_mark_seen(tmp_path, monkeypatch) -> None:
     assert len(saved) == 1
     assert dreams_module.mark_dreams_seen(dream["id"]) == 1
     assert dreams_module.list_dreams()[0]["seen"] is True
+
+
+def test_weave_runes_of_logic_generates_chart(tmp_path, monkeypatch) -> None:
+    charts_dir = tmp_path / "cave_charts"
+    monkeypatch.setattr(tools_module, "CHARTS_DIR", str(charts_dir))
+    indexed = []
+    monkeypatch.setattr(tools_module, "add_to_vector_store", lambda text, meta=None: indexed.append((text, meta)))
+
+    plot_code = (
+        "import matplotlib.pyplot as plt\n"
+        "xs = [1, 2, 3, 4, 5]\n"
+        "ys = [1, 1, 2, 3, 5]\n"
+        "plt.plot(xs, ys, color='#f59e0b', marker='o')\n"
+        "plt.title('Fibonacci Spark')\n"
+        "print('max=', max(ys))\n"
+    )
+    res = tools_module.weave_runes_of_logic(plot_code)
+    assert "max= 5" in res
+    assert "/charts/chart_" in res
+    saved = list(charts_dir.glob("chart_*.png"))
+    assert len(saved) == 1
+    assert saved[0].read_bytes()[:4] == b"\x89PNG"
+    assert len(indexed) == 1
+
+    # Ensure unsafe imports remain blocked
+    blocked = tools_module.weave_runes_of_logic("import matplotlib.pyplot as plt\nimport os\nprint(os.getcwd())")
+    assert "warded off unsafe runes" in blocked.lower()
+
+
+def test_repaint_chart_as_cave_painting(tmp_path, monkeypatch) -> None:
+    charts_dir = tmp_path / "cave_charts"
+    paintings_dir = tmp_path / "cave_paintings"
+    charts_dir.mkdir()
+    chart_file = charts_dir / "chart_20261220_150000.png"
+    chart_file.write_bytes(b"\x89PNG\r\n\x1a\nfakechart")
+    manifest_file = paintings_dir / "gallery.json"
+
+    monkeypatch.setattr(tools_module, "CHARTS_DIR", str(charts_dir))
+    monkeypatch.setattr(tools_module, "PAINTINGS_DIR", str(paintings_dir))
+    monkeypatch.setattr(tools_module, "GALLERY_MANIFEST_FILE", str(manifest_file))
+    indexed = []
+    monkeypatch.setattr(tools_module, "add_to_vector_store", lambda text, meta=None: indexed.append((text, meta)))
+
+    fake_img = b"\x89PNG\r\n\x1a\nrepaintedochre"
+
+    class FakeModels:
+        def generate_content(self, **_kwargs):
+            return SimpleNamespace(
+                candidates=[
+                    SimpleNamespace(
+                        content=SimpleNamespace(
+                            parts=[
+                                SimpleNamespace(
+                                    inline_data=SimpleNamespace(
+                                        mime_type="image/png",
+                                        data=fake_img,
+                                    )
+                                )
+                            ]
+                        )
+                    )
+                ]
+            )
+
+    class FakeClient:
+        def __init__(self, **_kwargs):
+            self.models = FakeModels()
+
+    monkeypatch.setattr("google.genai.Client", FakeClient)
+
+    result = tools_module.repaint_chart_as_cave_painting("latest", "Fibonacci growth")
+    assert "/paintings/painting_" in result
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    assert len(manifest) == 1
+    assert manifest[0]["source_chart"] == "chart_20261220_150000.png"
+    assert len(indexed) == 1
+
+
+def test_omens_mcp_server_and_endpoint() -> None:
+    from google.adk.tools.mcp_tool import McpToolset
+    from app import omens_mcp_server as omens_mod
+
+    sky = omens_mod.read_daily_sky_and_time()
+    assert "moon_phase" in sky and "part_of_day" in sky and "season" in sky
+
+    ws = omens_mod.read_workspace_omens()
+    assert isinstance(ws["open_todos"], list)
+    assert isinstance(ws["recent_workspace_items"], list)
+
+    pulse = omens_mod.read_cave_chronicle_pulse()
+    assert pulse["total_lore"] >= 1
+
+    assert agent_module.omen_seer.name == "omen_seer"
+    assert any(isinstance(t, McpToolset) for t in agent_module.omen_seer.tools)
+
+    client = TestClient(web_app)
+    omens_res = client.get("/api/omens")
+    assert omens_res.status_code == 200
+    body = omens_res.json()
+    assert set(body.keys()) >= {"sky", "github", "workspace", "cave"}
+
+    charts_res = client.get("/api/charts")
+    assert charts_res.status_code == 200
+    assert "charts" in charts_res.json()

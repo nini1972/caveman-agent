@@ -1148,6 +1148,25 @@ body {
   color: #fde68a;
 }
 
+.tag-omen {
+  background: rgba(168, 85, 247, 0.25);
+  color: #e9d5ff;
+}
+
+.tag-chart {
+  background: rgba(56, 189, 248, 0.24);
+  color: #bae6fd;
+}
+
+.inline-media-label {
+  font-family: var(--font-mono);
+  font-size: 0.66rem;
+  color: var(--text-secondary);
+  padding: 5px 9px;
+  background: rgba(0, 0, 0, 0.45);
+  border-bottom: 1px solid var(--border-stone);
+}
+
 .speaking-bar {
   display: flex;
   align-items: center;

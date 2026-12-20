@@ -979,8 +979,19 @@
     if (container.querySelector(`img[src="${CSS.escape(paintingUrl)}"]`)) return;
     const box = document.createElement("div");
     box.className = "inline-painting";
-    box.innerHTML = `<img src="${escapeHtml(paintingUrl)}" alt="Fresh Cave Painting" />`;
+    box.innerHTML = `<div class="inline-media-label">🎨 Prehistoric Cave Painting</div><img src="${escapeHtml(paintingUrl)}" alt="Fresh Cave Painting" />`;
     box.addEventListener("click", () => openLightbox(paintingUrl, "Fresh Cave Wall Painting", ""));
+    container.appendChild(box);
+  }
+
+  function appendInlineChart(container, chartUrl) {
+    if (!chartUrl) return;
+    if (container.querySelector(`img[src="${CSS.escape(chartUrl)}"]`)) return;
+    const box = document.createElement("div");
+    box.className = "inline-painting";
+    box.style.borderColor = "rgba(56, 189, 248, 0.45)";
+    box.innerHTML = `<div class="inline-media-label">📊 Oracle Data Chart</div><img src="${escapeHtml(chartUrl)}" alt="Oracle Data Chart" />`;
+    box.addEventListener("click", () => openLightbox(chartUrl, "Oracle Data Chart (Runes of Logic)", ""));
     container.appendChild(box);
   }
 
@@ -1079,6 +1090,9 @@
                 cardEl: chiefCard,
               });
             }
+          }
+          if (data.chart_url) {
+            appendInlineChart(responseMount, data.chart_url);
           }
           if (data.painting_url) {
             appendInlinePainting(responseMount, data.painting_url);
@@ -1182,6 +1196,7 @@
               ? `${oracleAccumulated}\n\n${data.text}`
               : data.text;
             oracleBubbleBody.innerHTML = renderMarkdown(oracleAccumulated);
+            if (data.chart_url) appendInlineChart(responseMount, data.chart_url);
             if (data.painting_url) appendInlinePainting(responseMount, data.painting_url);
           }
         } else if (eventName === "error") {

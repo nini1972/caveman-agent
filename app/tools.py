@@ -21,6 +21,7 @@ import json
 import operator
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,8 +38,10 @@ except ImportError:
 CAVE_WALL_FILE = os.path.join(os.path.dirname(__file__), "cave_wall.json")
 CAVE_WALL_ARCHIVE_FILE = os.path.join(os.path.dirname(__file__), "cave_wall_archive.json")
 PAINTINGS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cave_paintings"))
+CHARTS_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "cave_charts"))
 GALLERY_MANIFEST_FILE = os.path.join(PAINTINGS_DIR, "gallery.json")
 DEFAULT_IMAGE_MODEL = os.environ.get("CAVEMAN_IMAGE_MODEL", "gemini-2.5-flash-image")
+DEFAULT_SEARCH_MODEL = os.environ.get("CAVEMAN_MODEL", "gemini-3-flash-preview")
 
 SAFE_PYTHON_MODULES = frozenset({
     "math",
@@ -57,6 +60,8 @@ SAFE_PYTHON_MODULES = frozenset({
     "operator",
     "bisect",
     "heapq",
+    "matplotlib",
+    "numpy",
 })
 
 FORBIDDEN_PYTHON_IDENTIFIERS = frozenset({
@@ -437,33 +442,237 @@ def paint_real_cave_painting(prompt: str) -> str:
         return f"The painting mud dried up! I could not paint. Error: {str(e)}"
 
 
-def search_the_wilds(query: str) -> str:
-    """Uses the Scout's tracking skills to search the wild internet for current events and knowledge.
+def list_charts() -> list[dict]:
+    """Lists generated Oracle data charts in cave_charts/ sorted newest-first."""
+    if not os.path.exists(CHARTS_DIR):
+        return []
+    valid_exts = {".png", ".jpg", ".jpeg", ".webp"}
+    charts: list[dict] = []
+    for fname in os.listdir(CHARTS_DIR):
+        ext = os.path.splitext(fname)[1].lower()
+        if ext not in valid_exts:
+            continue
+        full_path = os.path.join(CHARTS_DIR, fname)
+        created_at = _infer_timestamp_from_filename(fname, full_path)
+        charts.append({
+            "filename": fname,
+            "created_at": created_at,
+            "url": f"/charts/{fname}",
+        })
+    charts.sort(key=lambda item: item.get("created_at", ""), reverse=True)
+    return charts
+
+
+def repaint_chart_as_cave_painting(chart_filename: str = "latest", theme_note: str = "") -> str:
+    """Reinterprets an Oracle-generated data chart PNG as a prehistoric red-ochre cave painting.
+
+    Args:
+        chart_filename: Filename inside cave_charts/ (e.g. 'chart_20261220_150000.png') or 'latest'.
+        theme_note: Optional thematic clue describing what the chart represents.
+    """
+    try:
+        from google import genai
+        from google.genai import types
+
+        requested = os.path.basename((chart_filename or "").strip())
+        if not requested or requested.lower() == "latest":
+            charts = list_charts()
+            if not charts:
+                return "No data charts found on stone yet. Forge a chart with weave_runes_of_logic first!"
+            requested = charts[0]["filename"]
+
+        chart_path = os.path.join(CHARTS_DIR, requested)
+        if not os.path.exists(chart_path):
+            return f"Could not find chart '{requested}' in cave_charts/."
+
+        with open(chart_path, "rb") as f:
+            chart_bytes = f.read()
+
+        note_clause = f" The chart depicts: {theme_note.strip()}." if theme_note and theme_note.strip() else ""
+        repaint_prompt = (
+            "Reinterpret this exact data chart as a prehistoric cave painting on a rough torchlit stone wall "
+            "using red ochre, charcoal, and white clay pigments. Preserve the EXACT curve, bars, peaks, or trend "
+            "shape from the input chart — transforming the geometric data line into ancient hand-painted symbols "
+            "(fire arcs, stacked stones, spears, star tracks, or tribal glyphs) so a caveman tribe can read the "
+            f"exact same pattern at a glance.{note_clause}"
+        )
+
+        client = genai.Client(
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(attempts=3)
+            )
+        )
+        response = client.models.generate_content(
+            model=DEFAULT_IMAGE_MODEL,
+            contents=[
+                types.Part.from_bytes(data=chart_bytes, mime_type="image/png"),
+                repaint_prompt,
+            ],
+            config=types.GenerateContentConfig(
+                response_modalities=["IMAGE"],
+                image_config=types.ImageConfig(aspect_ratio="16:9"),
+            ),
+        )
+
+        image_bytes = None
+        mime_type = "image/png"
+        for candidate in getattr(response, "candidates", None) or []:
+            content = getattr(candidate, "content", None)
+            for part in getattr(content, "parts", None) or []:
+                inline_data = getattr(part, "inline_data", None)
+                if inline_data and getattr(inline_data, "data", None):
+                    raw_data = inline_data.data
+                    image_bytes = (
+                        base64.b64decode(raw_data)
+                        if isinstance(raw_data, str)
+                        else raw_data
+                    )
+                    mime_type = getattr(inline_data, "mime_type", None) or "image/png"
+                    break
+            if image_bytes:
+                break
+
+        if not image_bytes:
+            return "The painting mud dried up! The spirits returned no cave-painting reinterpretation."
+
+        mime_lower = mime_type.lower()
+        ext = ".png" if "png" in mime_lower else (".webp" if "webp" in mime_lower else ".jpg")
+
+        os.makedirs(PAINTINGS_DIR, exist_ok=True)
+        now = datetime.datetime.now()
+        basename = f"painting_{now.strftime('%Y%m%d_%H%M%S')}{ext}"
+        out_path = os.path.join(PAINTINGS_DIR, basename)
+        with open(out_path, "wb") as f:
+            f.write(image_bytes)
+
+        iso_timestamp = now.isoformat()
+        label = f"Ochre reinterpretation of chart {requested}" + (f": {theme_note.strip()}" if theme_note.strip() else "")
+        manifest = _load_gallery_manifest()
+        manifest[basename] = {
+            "filename": basename,
+            "prompt": label,
+            "created_at": iso_timestamp,
+            "url": f"/paintings/{basename}",
+            "model": DEFAULT_IMAGE_MODEL,
+            "source_chart": requested,
+        }
+        _save_gallery_manifest(manifest)
+
+        try:
+            add_to_vector_store(
+                f"Cave painting ({basename}) reinterpreting chart {requested}: {label}",
+                {
+                    "timestamp": iso_timestamp,
+                    "type": "painting",
+                    "kind": "image",
+                    "filename": basename,
+                    "url": f"/paintings/{basename}",
+                    "author": "cave_painter",
+                },
+            )
+        except Exception as e:
+            print(f"Failed to index repainted chart in vector store: {e}")
+
+        abs_path = os.path.abspath(out_path)
+        return (
+            f"The Cave Painter reinterpreted chart '{requested}' in prehistoric ochre! "
+            f"View at /paintings/{basename} (local file: {abs_path})"
+        )
+    except Exception as e:
+        return f"The Cave Painter could not reinterpret the chart! Error: {str(e)}"
+
+
+def search_the_wilds(query: str, mode: str = "web") -> str:
+    """Uses the Scout's tracking skills to search the live web and news using Google Search grounding.
 
     Args:
         query: What to search for in the wilds.
+        mode: Either 'web' for general search or 'news' for latest breaking news & dates.
     """
-    # Primary: live DuckDuckGo web search
+    search_mode = (mode or "web").strip().lower()
+
+    # Primary: Vertex AI Google Search Grounding (cited live web & news)
+    try:
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(
+            http_options=types.HttpOptions(
+                retry_options=types.HttpRetryOptions(attempts=2)
+            )
+        )
+        if search_mode == "news":
+            grounded_prompt = (
+                f"Find the latest real-world news, breakthroughs, dates, and headlines about: {query}. "
+                "Provide 3-5 concise bullet points with concrete dates and facts."
+            )
+        else:
+            grounded_prompt = (
+                f"Search the live web for accurate, up-to-date facts about: {query}. "
+                "Summarize the key findings concisely in 3-5 bullet points."
+            )
+
+        response = client.models.generate_content(
+            model=DEFAULT_SEARCH_MODEL,
+            contents=grounded_prompt,
+            config=types.GenerateContentConfig(
+                tools=[types.Tool(google_search=types.GoogleSearch())]
+            ),
+        )
+        summary = (getattr(response, "text", None) or "").strip()
+        sources: list[str] = []
+        seen_uris: set[str] = set()
+        for cand in getattr(response, "candidates", None) or []:
+            gm = getattr(cand, "grounding_metadata", None)
+            for chunk in getattr(gm, "grounding_chunks", None) or []:
+                web = getattr(chunk, "web", None)
+                uri = getattr(web, "uri", None) if web else None
+                title = getattr(web, "title", None) if web else None
+                if uri and uri not in seen_uris:
+                    seen_uris.add(uri)
+                    sources.append(f"- {title or uri}: {uri}")
+                if len(sources) >= 5:
+                    break
+        if summary:
+            heading = (
+                f"I scouted the live winds for breaking news on '{query}' (Google Search Grounding):\n"
+                if search_mode == "news"
+                else f"I scouted the live wilds for '{query}' (Google Search Grounding):\n"
+            )
+            report = heading + summary
+            if sources:
+                report += "\n\nSources:\n" + "\n".join(sources)
+            return report
+    except Exception:
+        pass
+
+    # Secondary fallback: live DuckDuckGo web/news search
     try:
         from duckduckgo_search import DDGS
 
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             with DDGS() as ddgs:
-                ddg_results = list(ddgs.text(query, max_results=5))
+                ddg_results = list(
+                    ddgs.news(query, max_results=5)
+                    if search_mode == "news"
+                    else ddgs.text(query, max_results=5)
+                )
 
         if ddg_results:
-            report = f"I scouted the live wilds and found tracks for '{query}':\n"
+            report = f"I scouted the live wilds (DuckDuckGo {search_mode}) and found tracks for '{query}':\n"
             for r in ddg_results[:5]:
                 title = r.get("title", "Untitled")
-                body = r.get("body", "").strip()
-                href = r.get("href", "")
-                report += f"- {title}: {body} ({href})\n"
+                body = (r.get("body") or r.get("excerpt") or "").strip()
+                href = r.get("href") or r.get("url") or ""
+                date = r.get("date", "")
+                date_prefix = f"[{date[:10]}] " if date else ""
+                report += f"- {date_prefix}{title}: {body} ({href})\n"
             return report
     except Exception:
         pass
 
-    # Fallback: Wikipedia search API
+    # Final fallback: Wikipedia search API
     try:
         safe_query = urllib.parse.quote(query)
         url = f"https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={safe_query}&utf8=&format=json"
@@ -484,6 +693,15 @@ def search_the_wilds(query: str) -> str:
         return report
     except Exception as e:
         return f"A wild beast attacked me while searching! Error: {str(e)}"
+
+
+def scout_latest_news(topic: str) -> str:
+    """Fetches the latest breaking news and dated developments for a topic using live Google Search grounding.
+
+    Args:
+        topic: News subject or current event to investigate.
+    """
+    return search_the_wilds(topic, mode="news")
 
 
 def _validate_safe_python_code(code: str) -> None:
@@ -508,46 +726,124 @@ def _validate_safe_python_code(code: str) -> None:
 
 
 def weave_runes_of_logic(code: str) -> str:
-    """The Oracle's ability to write and execute Python code (runes of logic) to solve math, data, or logic problems.
+    """The Oracle's ability to write and safely execute Python code (runes of logic) to solve math,
+    data, or logic problems AND generate dark-stone matplotlib charts automatically!
 
     Args:
-        code: A valid Python script using safe standard math/logic libraries. It MUST print the final result using `print()`.
+        code: A valid Python script using safe standard math/logic/matplotlib/numpy libraries.
+              Print numeric results with `print()`. If you create a matplotlib figure (`plt.plot`,
+              `plt.bar`, etc.), it is automatically captured and saved to /charts/ as a PNG!
     """
     temp_file = None
+    chart_tmp_file = None
     try:
         _validate_safe_python_code(code)
 
+        fd_img, chart_tmp_file = tempfile.mkstemp(suffix=".png")
+        os.close(fd_img)
+
+        harness = (
+            "import sys\n"
+            "try:\n"
+            "    import matplotlib\n"
+            "    matplotlib.use('Agg')\n"
+            "    import matplotlib.pyplot as plt\n"
+            "    plt.rcParams.update({\n"
+            "        'figure.facecolor': '#120f0d',\n"
+            "        'axes.facecolor': '#181412',\n"
+            "        'axes.edgecolor': '#5c4e43',\n"
+            "        'text.color': '#f5efe6',\n"
+            "        'axes.labelcolor': '#f5efe6',\n"
+            "        'xtick.color': '#b9aa99',\n"
+            "        'ytick.color': '#b9aa99',\n"
+            "        'grid.color': '#2e2722',\n"
+            "        'grid.alpha': 0.7,\n"
+            "        'savefig.facecolor': '#120f0d',\n"
+            "    })\n"
+            "except Exception:\n"
+            "    plt = None\n"
+            f"_USER_CODE = {code!r}\n"
+            "exec(compile(_USER_CODE, '<runes>', 'exec'), {'__name__': '__main__'})\n"
+            "if 'matplotlib.pyplot' in sys.modules:\n"
+            "    import matplotlib.pyplot as _plt\n"
+            "    if _plt.get_fignums():\n"
+            "        try:\n"
+            "            _plt.tight_layout()\n"
+            "        except Exception:\n"
+            "            pass\n"
+            f"        _plt.savefig({chart_tmp_file!r}, dpi=150, bbox_inches='tight')\n"
+            "        _plt.close('all')\n"
+        )
+
         with tempfile.NamedTemporaryFile(mode="w", suffix=".py", delete=False, encoding="utf-8") as f:
-            f.write(code)
+            f.write(harness)
             temp_file = f.name
 
+        tmp_root = tempfile.gettempdir()
         safe_env = {
             "PYTHONIOENCODING": "utf-8",
             "SYSTEMROOT": os.environ.get("SYSTEMROOT", ""),
+            "MPLBACKEND": "Agg",
+            "MPLCONFIGDIR": tmp_root,
+            "TEMP": tmp_root,
+            "TMP": tmp_root,
         }
         result = subprocess.run(
             [sys.executable, "-I", temp_file],
             capture_output=True,
             text=True,
             encoding="utf-8",
-            timeout=10,
-            cwd=tempfile.gettempdir(),
+            timeout=20,
+            cwd=tmp_root,
             env=safe_env,
         )
 
-        if result.returncode == 0:
-            output = result.stdout
-            if not output.strip():
-                return "The runes executed successfully, but produced no visible output. Remember to use print()."
-            return f"The runes have spoken:\n{output}"
-        return f"The magic runes fizzled! Error:\n{result.stderr}"
+        if result.returncode != 0:
+            return f"The magic runes fizzled! Error:\n{result.stderr}"
+
+        output = (result.stdout or "").strip()
+        parts: list[str] = []
+        if output:
+            parts.append(f"The runes have spoken:\n{output}")
+
+        chart_saved_msg = ""
+        if chart_tmp_file and os.path.exists(chart_tmp_file) and os.path.getsize(chart_tmp_file) > 0:
+            os.makedirs(CHARTS_DIR, exist_ok=True)
+            now = datetime.datetime.now()
+            basename = f"chart_{now.strftime('%Y%m%d_%H%M%S')}.png"
+            dest_path = os.path.join(CHARTS_DIR, basename)
+            shutil.copyfile(chart_tmp_file, dest_path)
+            iso_ts = now.isoformat()
+            try:
+                add_to_vector_store(
+                    f"Oracle data chart ({basename}): {output[:300] or 'Visualized mathematical rune pattern'}",
+                    {
+                        "timestamp": iso_ts,
+                        "type": "chart",
+                        "kind": "image",
+                        "filename": basename,
+                        "url": f"/charts/{basename}",
+                        "author": "oracle",
+                    },
+                )
+            except Exception as e:
+                print(f"Failed to index chart in vector store: {e}")
+
+            abs_chart = os.path.abspath(dest_path)
+            chart_saved_msg = f"Chart forged on stone! View at /charts/{basename} (local file: {abs_chart})"
+            parts.append(chart_saved_msg)
+
+        if not parts:
+            return "The runes executed successfully, but produced no visible output. Remember to use print() or create a matplotlib figure."
+        return "\n".join(parts)
     except ValueError as ve:
         return f"The Oracle warded off unsafe runes! {str(ve)}"
     except Exception as e:
         return f"A wild spirit disrupted the casting! Error: {str(e)}"
     finally:
-        if temp_file and os.path.exists(temp_file):
-            try:
-                os.remove(temp_file)
-            except OSError:
-                pass
+        for fp in (temp_file, chart_tmp_file):
+            if fp and os.path.exists(fp):
+                try:
+                    os.remove(fp)
+                except OSError:
+                    pass

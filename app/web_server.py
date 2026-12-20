@@ -52,11 +52,19 @@ from app.multimodal import (
     ingest_relic,
     list_relics,
 )
+from app.omens_mcp_server import (
+    read_cave_chronicle_pulse,
+    read_daily_sky_and_time,
+    read_github_omens,
+    read_workspace_omens,
+)
 from app.rag_utils import get_vector_store_count, search_vector_store
 from app.tools import (
+    CHARTS_DIR,
     PAINTINGS_DIR,
     carve_on_cave_wall,
     list_cave_paintings,
+    list_charts,
     load_cave_wall_entries,
     paint_real_cave_painting,
 )
@@ -64,6 +72,7 @@ from app.voice import DEFAULT_TTS_MODEL, VOICE_PROFILES, synthesize_speech, tran
 
 FRONTEND_DIR = os.path.join(PROJECT_ROOT, "frontend")
 os.makedirs(PAINTINGS_DIR, exist_ok=True)
+os.makedirs(CHARTS_DIR, exist_ok=True)
 os.makedirs(RELICS_DIR, exist_ok=True)
 os.makedirs(FRONTEND_DIR, exist_ok=True)
 
@@ -88,9 +97,17 @@ AGENT_ROSTER = [
         "name": "tribe_scout",
         "title": "Tribe Scout",
         "era": "Living Wilds",
-        "role": "Live Web Tracker",
+        "role": "Grounded Web & News",
         "color": "emerald",
         "icon": "🏹",
+    },
+    {
+        "name": "omen_seer",
+        "title": "Omen Seer",
+        "era": "MCP Bridge",
+        "role": "Real-World Omens Seer",
+        "color": "violet",
+        "icon": "🧿",
     },
     {
         "name": "caveman_compressor",
@@ -152,6 +169,8 @@ AGENT_ROSTER = [
 
 PAINTING_URL_RE = re.compile(r"/paintings/(painting_[^\s\"'<>()]+)")
 PAINTING_FILE_RE = re.compile(r"(painting_\d{8}_\d{6}\.(?:jpg|jpeg|png|webp))", re.IGNORECASE)
+CHART_URL_RE = re.compile(r"/charts/(chart_[^\s\"'<>()]+)")
+CHART_FILE_RE = re.compile(r"(chart_\d{8}_\d{6}\.(?:png|jpg|jpeg|webp))", re.IGNORECASE)
 
 web_app = FastAPI(title="The Living Cave Wall — Oracle & Council of Epochs")
 
@@ -168,6 +187,7 @@ council_runner = Runner(
 )
 
 web_app.mount("/paintings", StaticFiles(directory=PAINTINGS_DIR), name="paintings")
+web_app.mount("/charts", StaticFiles(directory=CHARTS_DIR), name="charts")
 web_app.mount("/relics", StaticFiles(directory=RELICS_DIR), name="relics")
 web_app.mount("/static", StaticFiles(directory=FRONTEND_DIR), name="static")
 
@@ -216,6 +236,18 @@ def _extract_painting_url(text: str) -> Optional[str]:
     return None
 
 
+def _extract_chart_url(text: str) -> Optional[str]:
+    if not text:
+        return None
+    m = CHART_URL_RE.search(text)
+    if m:
+        return f"/charts/{m.group(1)}"
+    m2 = CHART_FILE_RE.search(text)
+    if m2:
+        return f"/charts/{m2.group(1)}"
+    return None
+
+
 def _format_sse(event_name: str, payload: dict[str, Any]) -> str:
     return f"event: {event_name}\ndata: {json.dumps(payload, ensure_ascii=False, default=str)}\n\n"
 
@@ -255,9 +287,11 @@ async def get_status() -> dict[str, Any]:
         "lore_count": len(lore_entries),
         "vector_count": vector_count,
         "painting_count": len(paintings),
+        "chart_count": len(list_charts()),
         "relic_count": len(list_relics()),
         "dream_count": len(dreams),
         "unseen_dreams": unseen_dreams,
+        "mcp_connected": True,
         "voice_enabled": True,
         "tts_model": DEFAULT_TTS_MODEL,
         "agents": AGENT_ROSTER,
@@ -425,6 +459,22 @@ async def mark_seen_endpoint(payload: DreamSeenRequest = DreamSeenRequest()) -> 
     return {"updated": updated, "unseen_count": unseen_count}
 
 
+@web_app.get("/api/charts")
+async def get_charts() -> dict[str, Any]:
+    return {"charts": list_charts()}
+
+
+@web_app.get("/api/omens")
+async def get_omens() -> dict[str, Any]:
+    sky, github, workspace, cave = await asyncio.gather(
+        asyncio.to_thread(read_daily_sky_and_time),
+        asyncio.to_thread(read_github_omens, 5),
+        asyncio.to_thread(read_workspace_omens),
+        asyncio.to_thread(read_cave_chronicle_pulse),
+    )
+    return {"sky": sky, "github": github, "workspace": workspace, "cave": cave}
+
+
 @web_app.get("/api/voice/profiles")
 async def get_voice_profiles() -> dict[str, Any]:
     return {
@@ -556,11 +606,13 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
                             fr = part.function_response
                             preview = _stringify_response(fr.response)
                             painting_url = _extract_painting_url(preview)
+                            chart_url = _extract_chart_url(preview)
                             tool_payload: dict[str, Any] = {
                                 "author": author,
                                 "tool_name": fr.name,
                                 "preview": preview[:500],
                                 "painting_url": painting_url,
+                                "chart_url": chart_url,
                             }
                             if fr.name == "tribe_chief":
                                 tool_payload["full_text"] = preview[:4000]
@@ -568,6 +620,7 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
                         elif getattr(part, "text", None):
                             text_val = part.text
                             painting_url = _extract_painting_url(text_val)
+                            chart_url = _extract_chart_url(text_val)
                             yield _format_sse(
                                 "agent_message",
                                 {
@@ -575,6 +628,7 @@ async def chat_stream(payload: ChatStreamRequest) -> StreamingResponse:
                                     "text": text_val,
                                     "is_final": is_final,
                                     "painting_url": painting_url,
+                                    "chart_url": chart_url,
                                 },
                             )
 
